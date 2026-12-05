@@ -1,29 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Anchor, 
-  Activity, 
-  Database, 
-  Server, 
-  Monitor, 
-  CheckCircle2, 
-  AlertCircle, 
-  RefreshCw, 
-  Layers, 
-  ShieldCheck, 
-  Ship, 
+import {
+  Anchor,
+  Ship,
   Package,
-  Grid, 
-  Truck, 
-  Cpu, 
+  Grid,
+  Truck,
   BarChart3,
+  Users,
+  Shield,
+  LogOut,
+  Menu,
+  X,
   Lock,
   Unlock,
-  Users,
-  Info,
-  X
+  CheckCircle2,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import Navbar from './components/Navbar';
+import { ToastProvider } from './context/ToastContext';
 import Login from './pages/Login';
 import RoleGuard from './components/RoleGuard';
 import AdminUserManagement from './pages/AdminUserManagement';
@@ -33,10 +26,69 @@ import YardManagement from './pages/YardManagement';
 import GateOperations from './pages/GateOperations';
 import CommandDashboard from './pages/CommandDashboard';
 
-function MainDashboard() {
-  const { user, hasRole, logout } = useAuth();
+const NAV_ITEMS = [
+  {
+    key: 'analytics',
+    label: 'Command Center',
+    subtitle: 'Executive KPIs, yard density, and pending dispatches',
+    icon: BarChart3,
+    roles: ['ADMIN', 'OPERATIONS_MANAGER', 'OPERATIONS_OFFICER'],
+    group: 'Operations',
+  },
+  {
+    key: 'vessels',
+    label: 'Vessels & Berths',
+    subtitle: 'Vessel arrival schedules and berth assignments',
+    icon: Ship,
+    roles: ['ADMIN', 'OPERATIONS_OFFICER', 'OPERATIONS_MANAGER'],
+    group: 'Operations',
+  },
+  {
+    key: 'containers',
+    label: 'Containers',
+    subtitle: 'Cargo manifest tracking and status audit trail',
+    icon: Package,
+    roles: ['ADMIN', 'OPERATIONS_OFFICER', 'YARD_OPERATOR', 'GATE_OPERATOR', 'OPERATIONS_MANAGER'],
+    group: 'Operations',
+  },
+  {
+    key: 'yard',
+    label: 'Yard Allocation',
+    subtitle: '2D terminal block grid and container slot assignments',
+    icon: Grid,
+    roles: ['ADMIN', 'YARD_OPERATOR', 'OPERATIONS_MANAGER'],
+    group: 'Operations',
+  },
+  {
+    key: 'gate',
+    label: 'Gate Terminal',
+    subtitle: 'Truck gate-in, clearance verification, and gate-out',
+    icon: Truck,
+    roles: ['ADMIN', 'GATE_OPERATOR', 'OPERATIONS_MANAGER'],
+    group: 'Operations',
+  },
+  {
+    key: 'admin_users',
+    label: 'User Directory',
+    subtitle: 'Manage terminal personnel accounts and role access',
+    icon: Users,
+    roles: ['ADMIN'],
+    group: 'Administration',
+  },
+  {
+    key: 'overview',
+    label: 'Access & Roles',
+    subtitle: 'Current session permissions across terminal modules',
+    icon: Shield,
+    roles: ['ADMIN', 'OPERATIONS_OFFICER', 'YARD_OPERATOR', 'GATE_OPERATOR', 'OPERATIONS_MANAGER'],
+    group: 'Administration',
+  },
+];
 
-  // Smart default tab based on logged-in persona
+function MainDashboard() {
+  const { user, hasAnyRole, logout } = useAuth();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
   const getDefaultTab = (u) => {
     if (!u || !u.roles) return 'analytics';
     if (u.roles.includes('YARD_OPERATOR')) return 'yard';
@@ -46,7 +98,6 @@ function MainDashboard() {
   };
 
   const [activeTab, setActiveTab] = useState(() => getDefaultTab(user));
-  const [showRoadmapModal, setShowRoadmapModal] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -54,384 +105,309 @@ function MainDashboard() {
     }
   }, [user?.email]);
 
-  const steps = [
-    { num: 1, title: 'Walking Skeleton & Docker', desc: 'React + FastAPI + PostgreSQL connectivity verified', done: true, icon: CheckCircle2 },
-    { num: 2, title: 'Auth & RBAC Matrix', desc: 'JWT tokens, role guards (Admin, Yard, Gate, etc.)', done: true, icon: ShieldCheck },
-    { num: 3, title: 'Vessel & Container Core', desc: 'Schedules, manifests, and immutable status history', done: true, icon: Ship },
-    { num: 4, title: 'Yard Allocation Engine', desc: 'Concurrency-safe 1-to-1 slot reservation & 2D grid UI', done: true, icon: Grid },
-    { num: 5, title: 'Truck Gate Operations', desc: 'Gate-in, clearance checks, and gate-out workflow', done: true, icon: Truck },
-    { num: 6, title: 'AI / Model Optimization', desc: 'Smart slot recommendation & turnaround prediction', done: true, icon: Cpu },
-    { num: 7, title: 'Command Center Analytics', desc: 'Live occupancy, throughput, and KPI dashboards', done: true, icon: BarChart3 },
-  ];
+  const currentNav = NAV_ITEMS.find((item) => item.key === activeTab) || NAV_ITEMS[0];
+  const operationsItems = NAV_ITEMS.filter((i) => i.group === 'Operations' && hasAnyRole(i.roles));
+  const adminItems = NAV_ITEMS.filter((i) => i.group === 'Administration' && hasAnyRole(i.roles));
 
-  // RBAC Matrix according to BRD
-  const modules = [
-    {
-      id: 'analytics',
-      tabKey: 'analytics',
-      name: 'Command Analytics',
-      desc: 'Terminal KPIs, zone density & pending pickups (BRD 5.6)',
-      roles: ['ADMIN', 'OPERATIONS_MANAGER', 'OPERATIONS_OFFICER'],
-      icon: BarChart3,
-      color: 'text-indigo-600',
-      bg: 'bg-indigo-50',
-      border: 'border-indigo-200'
-    },
-    {
-      id: 'vessels',
-      tabKey: 'vessels',
-      name: 'Vessel Operations',
-      desc: 'Berth scheduling & manifest registration (BRD 5.2 & Rule 1)',
-      roles: ['ADMIN', 'OPERATIONS_OFFICER', 'OPERATIONS_MANAGER'],
-      icon: Ship,
-      color: 'text-blue-600',
-      bg: 'bg-blue-50',
-      border: 'border-blue-200'
-    },
-    {
-      id: 'containers',
-      tabKey: 'containers',
-      name: 'Container Lifecycle',
-      desc: 'Cargo manifests & audit history tracking (BRD 5.3 & Rules 2, 7, 9)',
-      roles: ['ADMIN', 'OPERATIONS_OFFICER', 'YARD_OPERATOR', 'GATE_OPERATOR', 'OPERATIONS_MANAGER'],
-      icon: Package,
-      color: 'text-cyan-600',
-      bg: 'bg-cyan-50',
-      border: 'border-cyan-200'
-    },
-    {
-      id: 'yard',
-      tabKey: 'yard',
-      name: 'Yard Slot Allocation',
-      desc: '1-to-1 slot booking & AI recommendation (BRD 5.4 & Rules 3, 4, 11)',
-      roles: ['ADMIN', 'YARD_OPERATOR', 'OPERATIONS_MANAGER'],
-      icon: Grid,
-      color: 'text-amber-600',
-      bg: 'bg-amber-50',
-      border: 'border-amber-200'
-    },
-    {
-      id: 'gate',
-      tabKey: 'gate',
-      name: 'Truck Gate Terminal',
-      desc: 'Gate-In, pickup eligibility & Gate-Out (BRD 5.5 & Rules 5, 6, 10)',
-      roles: ['ADMIN', 'GATE_OPERATOR', 'OPERATIONS_MANAGER'],
-      icon: Truck,
-      color: 'text-emerald-600',
-      bg: 'bg-emerald-50',
-      border: 'border-emerald-200'
-    },
-    {
-      id: 'admin_users',
-      tabKey: 'admin_users',
-      name: 'User Administration',
-      desc: 'Create accounts & manage access status (BRD 5.1 & Rule 12)',
-      roles: ['ADMIN'],
-      icon: Users,
-      color: 'text-purple-600',
-      bg: 'bg-purple-50',
-      border: 'border-purple-200'
-    },
-  ];
+  const handleSelectTab = (key) => {
+    setActiveTab(key);
+    setSidebarOpen(false);
+  };
 
-  return (
-    <div className="min-h-screen bg-maritime-ice flex flex-col font-sans">
-      {/* Sticky Top Header Area */}
-      <div className="sticky top-0 z-50 shadow-sm">
-        <Navbar />
+  const initials = (user?.full_name || 'U')
+    .split(' ')
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
-        {/* Module Navigation Tabs Bar - Always Visible */}
-        <nav className="bg-maritime-white border-b border-maritime-steel px-6">
-          <div className="max-w-7xl mx-auto flex items-center justify-between">
-            <div className="flex items-center space-x-1.5 overflow-x-auto py-2.5">
-              {/* Command Center */}
-              <button
-                onClick={() => setActiveTab('analytics')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center space-x-1.5 transition-all ${
-                  activeTab === 'analytics'
-                    ? 'bg-maritime-sky text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-maritime-cloud hover:text-maritime-navy'
-                }`}
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
-                <span>Command Center</span>
-              </button>
-
-              {/* Vessels */}
-              <button
-                onClick={() => setActiveTab('vessels')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center space-x-1.5 transition-all ${
-                  activeTab === 'vessels'
-                    ? 'bg-maritime-sky text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-maritime-cloud hover:text-maritime-navy'
-                }`}
-              >
-                <Ship className="w-3.5 h-3.5" />
-                <span>Vessels</span>
-              </button>
-
-              {/* Containers */}
-              <button
-                onClick={() => setActiveTab('containers')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center space-x-1.5 transition-all ${
-                  activeTab === 'containers'
-                    ? 'bg-maritime-sky text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-maritime-cloud hover:text-maritime-navy'
-                }`}
-              >
-                <Package className="w-3.5 h-3.5" />
-                <span>Containers</span>
-              </button>
-
-              {/* Yard */}
-              <button
-                onClick={() => setActiveTab('yard')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center space-x-1.5 transition-all ${
-                  activeTab === 'yard'
-                    ? 'bg-maritime-sky text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-maritime-cloud hover:text-maritime-navy'
-                }`}
-              >
-                <Grid className="w-3.5 h-3.5" />
-                <span>Yard Allocation</span>
-              </button>
-
-              {/* Gate */}
-              <button
-                onClick={() => setActiveTab('gate')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center space-x-1.5 transition-all ${
-                  activeTab === 'gate'
-                    ? 'bg-maritime-sky text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-maritime-cloud hover:text-maritime-navy'
-                }`}
-              >
-                <Truck className="w-3.5 h-3.5" />
-                <span>Gate Terminal</span>
-              </button>
-
-              {/* User Admin (Admin Only) */}
-              {hasRole('ADMIN') && (
-                <button
-                  onClick={() => setActiveTab('admin_users')}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap flex items-center space-x-1.5 transition-all ${
-                    activeTab === 'admin_users'
-                      ? 'bg-purple-600 text-white shadow-sm'
-                      : 'text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span>User Admin (Rule 12)</span>
-                </button>
-              )}
-
-              {/* RBAC Matrix Tab */}
-              <button
-                onClick={() => setActiveTab('overview')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                  activeTab === 'overview'
-                    ? 'bg-slate-700 text-white shadow-sm'
-                    : 'text-slate-500 hover:bg-maritime-cloud hover:text-slate-700'
-                }`}
-              >
-                Permissions Matrix
-              </button>
-            </div>
-
-            {/* Architecture Info Button */}
-            <button
-              onClick={() => setShowRoadmapModal(true)}
-              className="hidden md:inline-flex items-center px-3 py-1.5 rounded-lg border border-maritime-steel bg-maritime-cloud hover:bg-slate-100 text-[11px] font-semibold text-slate-600 transition-colors"
-            >
-              <Info className="w-3.5 h-3.5 mr-1 text-maritime-sky" />
-              Delivery Roadmap
-            </button>
+  const renderSidebarContent = () => (
+    <div className="flex flex-col h-full bg-white border-r border-slate-200 w-64">
+      {/* Brand */}
+      <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-maritime-navy flex items-center justify-center text-white">
+            <Anchor className="w-4 h-4" />
           </div>
-        </nav>
-      </div>
-
-      <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-8">
-        {/* TAB 1: Command Center Analytics */}
-        {activeTab === 'analytics' && (
-          <RoleGuard allowedRoles={['ADMIN', 'OPERATIONS_MANAGER', 'OPERATIONS_OFFICER']}>
-            <CommandDashboard />
-          </RoleGuard>
-        )}
-
-        {/* TAB 2: Vessels */}
-        {activeTab === 'vessels' && (
-          <RoleGuard allowedRoles={['ADMIN', 'OPERATIONS_OFFICER', 'OPERATIONS_MANAGER']}>
-            <VesselManagement />
-          </RoleGuard>
-        )}
-
-        {/* TAB 3: Containers */}
-        {activeTab === 'containers' && (
-          <RoleGuard allowedRoles={['ADMIN', 'OPERATIONS_OFFICER', 'YARD_OPERATOR', 'GATE_OPERATOR', 'OPERATIONS_MANAGER']}>
-            <ContainerManagement />
-          </RoleGuard>
-        )}
-
-        {/* TAB 4: Yard Allocation */}
-        {activeTab === 'yard' && (
-          <RoleGuard allowedRoles={['ADMIN', 'YARD_OPERATOR', 'OPERATIONS_MANAGER']}>
-            <YardManagement />
-          </RoleGuard>
-        )}
-
-        {/* TAB 5: Gate Operations */}
-        {activeTab === 'gate' && (
-          <RoleGuard allowedRoles={['ADMIN', 'GATE_OPERATOR', 'OPERATIONS_MANAGER']}>
-            <GateOperations />
-          </RoleGuard>
-        )}
-
-        {/* TAB 6: User Admin */}
-        {activeTab === 'admin_users' && (
-          <RoleGuard allowedRoles={['ADMIN']}>
-            <AdminUserManagement />
-          </RoleGuard>
-        )}
-
-        {/* TAB 7: Overview / RBAC Matrix (Clean) */}
-        {activeTab === 'overview' && (
-          <div className="space-y-6">
-            <section className="bg-maritime-white rounded-xl p-6 border border-maritime-steel shadow-sm">
-              <div className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 mb-2">
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-emerald-600" /> Active Session Authorization Verified
-              </div>
-              <h2 className="text-xl font-bold text-maritime-navy">
-                Role-Based Access Control (BRD Rule 8)
-              </h2>
-              <p className="text-xs text-slate-600 mt-1">
-                Signed in as <strong className="text-maritime-sky">{user?.full_name}</strong> with role{' '}
-                <strong className="text-maritime-sky">{user?.roles?.join(', ')}</strong>. Below is the live permission boundary across terminal modules:
-              </p>
-            </section>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {modules.map((m) => {
-                const Icon = m.icon;
-                const isAuthorized = user?.roles?.includes('ADMIN') || m.roles.some((r) => user?.roles?.includes(r));
-                return (
-                  <div
-                    key={m.id}
-                    onClick={() => isAuthorized && setActiveTab(m.tabKey)}
-                    className={`rounded-xl p-5 border transition-all ${
-                      isAuthorized
-                        ? 'bg-maritime-white border-maritime-steel shadow-sm hover:shadow-md cursor-pointer hover:border-maritime-sky'
-                        : 'bg-slate-50/70 border-dashed border-slate-200 opacity-60 cursor-not-allowed'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between mb-3">
-                      <div className={`w-10 h-10 rounded-lg ${m.bg} ${m.border} border flex items-center justify-center ${m.color}`}>
-                        <Icon className="w-5 h-5" />
-                      </div>
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                        isAuthorized 
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' 
-                          : 'bg-slate-100 text-slate-500 border border-slate-200'
-                      }`}>
-                        {isAuthorized ? (
-                          <><Unlock className="w-3 h-3 mr-1 text-emerald-600" /> Authorized</>
-                        ) : (
-                          <><Lock className="w-3 h-3 mr-1 text-slate-400" /> Locked</>
-                        )}
-                      </span>
-                    </div>
-
-                    <h4 className="font-bold text-sm text-maritime-navy">{m.name}</h4>
-                    <p className="text-xs text-slate-500 mt-1 mb-3">{m.desc}</p>
-
-                    <div className="pt-3 border-t border-maritime-steel/60 flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400">Permitted Roles:</span>
-                      <span className="font-semibold text-slate-700">
-                        {m.roles.join(', ')}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
+          <div>
+            <div className="text-sm font-semibold text-slate-900 leading-tight">
+              Smart Port
             </div>
-          </div>
-        )}
-      </main>
-
-      {/* Optional Architecture / Roadmap Modal */}
-      {showRoadmapModal && (
-        <div className="fixed inset-0 bg-maritime-dark/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-maritime-white rounded-2xl border border-maritime-steel p-6 max-w-2xl w-full shadow-2xl max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-maritime-steel">
-              <div>
-                <h3 className="text-base font-bold text-maritime-navy">Step-by-Step Delivery Roadmap</h3>
-                <p className="text-xs text-slate-500">All 7 modular phases built and verified for reviewer defense.</p>
-              </div>
-              <button
-                onClick={() => setShowRoadmapModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-maritime-cloud"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-2.5 py-4">
-              {steps.map((s) => (
-                <div key={s.num} className="p-3.5 rounded-xl border bg-emerald-50/40 border-emerald-200 flex items-start space-x-3">
-                  <div className="w-7 h-7 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h4 className="text-xs font-bold text-maritime-navy">{s.title}</h4>
-                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800">
-                        Completed (Phase {s.num})
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-0.5">{s.desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="pt-3 border-t border-maritime-steel flex justify-end">
-              <button
-                onClick={() => setShowRoadmapModal(false)}
-                className="px-4 py-2 rounded-lg bg-maritime-sky text-white text-xs font-semibold hover:bg-opacity-90"
-              >
-                Close
-              </button>
+            <div className="text-[11px] text-slate-500 leading-tight">
+              Terminal OS
             </div>
           </div>
         </div>
+        <button
+          onClick={() => setSidebarOpen(false)}
+          className="lg:hidden p-1.5 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+          aria-label="Close navigation"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Navigation */}
+      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+        <div>
+          <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Operations
+          </div>
+          <nav className="space-y-0.5">
+            {operationsItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  onClick={() => handleSelectTab(item.key)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+                    isActive
+                      ? 'bg-maritime-ice text-maritime-navy font-semibold'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-maritime-sky' : 'text-slate-400'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {adminItems.length > 0 && (
+          <div>
+            <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              System
+            </div>
+            <nav className="space-y-0.5">
+              {adminItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    onClick={() => handleSelectTab(item.key)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+                      isActive
+                        ? 'bg-maritime-ice text-maritime-navy font-semibold'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? 'text-maritime-sky' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        )}
+      </div>
+
+      {/* User Footer */}
+      <div className="p-3 border-t border-slate-200 bg-slate-50/70">
+        <div className="flex items-center gap-2.5 px-2 py-1.5">
+          <div className="w-8 h-8 rounded-full bg-maritime-navy text-white text-xs font-semibold flex items-center justify-center shrink-0">
+            {initials}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-900 truncate">
+              {user?.full_name}
+            </div>
+            <div className="text-[11px] text-slate-500 truncate">
+              {user?.roles?.map((r) => r.replace(/_/g, ' ')).join(', ')}
+            </div>
+          </div>
+        </div>
+        <button
+          onClick={logout}
+          className="mt-2 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:text-red-600 hover:border-red-200 hover:bg-red-50/50 transition-colors"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Sign Out</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex font-sans">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:block sticky top-0 h-screen shrink-0">
+        {renderSidebarContent()}
+      </aside>
+
+      {/* Mobile Sidebar Drawer */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <div className="relative z-10 h-full">{renderSidebarContent()}</div>
+        </div>
       )}
 
-      {/* Footer */}
-      <footer className="bg-maritime-white border-t border-maritime-steel py-4 px-6 text-center text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between max-w-7xl w-full mx-auto">
-        <span>Digital Harbor Operations Command Center • React, FastAPI, PostgreSQL & Docker</span>
-        <button
-          onClick={() => setShowRoadmapModal(true)}
-          className="text-maritime-sky font-semibold hover:underline mt-2 sm:mt-0"
-        >
-          View System Architecture Roadmap ↗
-        </button>
-      </footer>
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Compact Top Bar */}
+        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+              aria-label="Open navigation"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-base font-semibold text-slate-900 truncate">
+                {currentNav.label}
+              </h1>
+              <p className="text-xs text-slate-500 truncate hidden sm:block">
+                {currentNav.subtitle}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span>Connected</span>
+            </div>
+          </div>
+        </header>
+
+        {/* Page Body */}
+        <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-8 py-6">
+          {activeTab === 'analytics' && (
+            <RoleGuard allowedRoles={['ADMIN', 'OPERATIONS_MANAGER', 'OPERATIONS_OFFICER']}>
+              <CommandDashboard />
+            </RoleGuard>
+          )}
+
+          {activeTab === 'vessels' && (
+            <RoleGuard allowedRoles={['ADMIN', 'OPERATIONS_OFFICER', 'OPERATIONS_MANAGER']}>
+              <VesselManagement />
+            </RoleGuard>
+          )}
+
+          {activeTab === 'containers' && (
+            <RoleGuard
+              allowedRoles={[
+                'ADMIN',
+                'OPERATIONS_OFFICER',
+                'YARD_OPERATOR',
+                'GATE_OPERATOR',
+                'OPERATIONS_MANAGER',
+              ]}
+            >
+              <ContainerManagement />
+            </RoleGuard>
+          )}
+
+          {activeTab === 'yard' && (
+            <RoleGuard allowedRoles={['ADMIN', 'YARD_OPERATOR', 'OPERATIONS_MANAGER']}>
+              <YardManagement />
+            </RoleGuard>
+          )}
+
+          {activeTab === 'gate' && (
+            <RoleGuard allowedRoles={['ADMIN', 'GATE_OPERATOR', 'OPERATIONS_MANAGER']}>
+              <GateOperations />
+            </RoleGuard>
+          )}
+
+          {activeTab === 'admin_users' && (
+            <RoleGuard allowedRoles={['ADMIN']}>
+              <AdminUserManagement />
+            </RoleGuard>
+          )}
+
+          {activeTab === 'overview' && (
+            <div className="space-y-5">
+              <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Session Access Permissions
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Signed in as <span className="font-medium text-slate-700">{user?.full_name}</span> (
+                    {user?.roles?.map((r) => r.replace(/_/g, ' ')).join(', ')})
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md self-start sm:self-auto">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Active Session
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {NAV_ITEMS.filter((m) => m.key !== 'overview').map((m) => {
+                  const Icon = m.icon;
+                  const isAuthorized = hasAnyRole(m.roles);
+                  return (
+                    <button
+                      key={m.key}
+                      type="button"
+                      disabled={!isAuthorized}
+                      onClick={() => isAuthorized && handleSelectTab(m.key)}
+                      className={`text-left rounded-xl p-5 border transition-all ${
+                        isAuthorized
+                          ? 'bg-white border-slate-200 hover:border-maritime-sky hover:shadow-sm cursor-pointer'
+                          : 'bg-slate-100/60 border-slate-200 opacity-60 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="w-9 h-9 rounded-lg bg-slate-100 text-maritime-navy flex items-center justify-center">
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
+                            isAuthorized
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-200/70 text-slate-500'
+                          }`}
+                        >
+                          {isAuthorized ? (
+                            <>
+                              <Unlock className="w-3 h-3" /> Authorized
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-3 h-3" /> Restricted
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <div className="text-sm font-semibold text-slate-900">{m.label}</div>
+                      <p className="text-xs text-slate-500 mt-1">{m.subtitle}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
 
 export default function App() {
-  const [token, setToken] = useState(() => localStorage.getItem('smartport_token'));
-
-  useEffect(() => {
-    const handleStorageChange = () => {
-      setToken(localStorage.getItem('smartport_token'));
-    };
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, []);
-
   return (
     <AuthProvider>
-      <AuthRouter />
+      <ToastProvider>
+        <AuthRouter />
+      </ToastProvider>
     </AuthProvider>
   );
 }

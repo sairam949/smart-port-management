@@ -1,44 +1,30 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Package, 
-  Plus, 
-  Search, 
-  History, 
-  RefreshCw, 
-  CheckCircle2, 
-  Clock, 
-  AlertCircle, 
-  User, 
-  Ship,
-  X
-} from 'lucide-react';
+import { Plus, Search, History, RefreshCw, User, Ship, X } from 'lucide-react';
 import api from '../api/client';
+import { useToast } from '../context/ToastContext';
 
 export default function ContainerManagement() {
+  const toast = useToast();
   const [containers, setContainers] = useState([]);
   const [vessels, setVessels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  
-  // Modals
+
   const [showRegisterModal, setShowRegisterModal] = useState(false);
-  const [statusModal, setStatusModal] = useState(null); // container object
-  const [historyModal, setHistoryModal] = useState(null); // container object
+  const [statusModal, setStatusModal] = useState(null);
+  const [historyModal, setHistoryModal] = useState(null);
   const [historyRecords, setHistoryRecords] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
-  // Form states
   const [containerNumber, setContainerNumber] = useState('');
   const [vesselId, setVesselId] = useState('');
   const [containerType, setContainerType] = useState('40FT_DRY');
   const [weightTons, setWeightTons] = useState(20.0);
   const [cargoDesc, setCargoDesc] = useState('');
-  const [initialStatus, setInitialStatus] = useState('INBOUND');
   const [formError, setFormError] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  // Status update state
   const [targetStatus, setTargetStatus] = useState('DISCHARGED');
   const [statusNotes, setStatusNotes] = useState('');
 
@@ -51,7 +37,7 @@ export default function ContainerManagement() {
       const res = await api.get('/api/containers', { params });
       setContainers(res.data);
     } catch (err) {
-      console.error('Failed to fetch containers:', err);
+      toast.error('Failed to load containers');
     } finally {
       setLoading(false);
     }
@@ -62,7 +48,7 @@ export default function ContainerManagement() {
       const res = await api.get('/api/vessels');
       setVessels(res.data);
     } catch (err) {
-      console.error('Failed to fetch vessels:', err);
+      // Non-critical if user role cannot list vessels
     }
   };
 
@@ -87,11 +73,12 @@ export default function ContainerManagement() {
         container_type: containerType,
         weight_tons: parseFloat(weightTons),
         cargo_description: cargoDesc,
-        status: initialStatus,
+        status: 'INBOUND',
       });
       setShowRegisterModal(false);
       setContainerNumber('');
       setCargoDesc('');
+      toast.success('Container manifest registered');
       fetchContainers();
     } catch (err) {
       setFormError(err.response?.data?.detail || 'Failed to register container');
@@ -114,10 +101,11 @@ export default function ContainerManagement() {
         new_status: targetStatus,
         notes: statusNotes || undefined,
       });
+      toast.success(`Status updated to ${targetStatus.replace(/_/g, ' ')}`);
       setStatusModal(null);
       fetchContainers();
     } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to update status');
+      toast.error(err.response?.data?.detail || 'Failed to update status');
     }
   };
 
@@ -128,7 +116,7 @@ export default function ContainerManagement() {
       const res = await api.get(`/api/containers/${container.id}/history`);
       setHistoryRecords(res.data);
     } catch (err) {
-      console.error('Failed to fetch history:', err);
+      toast.error('Failed to load status history');
     } finally {
       setHistoryLoading(false);
     }
@@ -152,137 +140,125 @@ export default function ContainerManagement() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner & Actions */}
-      <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-maritime-steel gap-4">
-          <div>
-            <div className="flex items-center space-x-2">
-              <Package className="w-5 h-5 text-maritime-sky" />
-              <h3 className="text-lg font-bold text-maritime-navy">
-                Container Manifest & Lifecycle Tracking
-              </h3>
-              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-blue-100 text-blue-800">
-                BRD Section 5.3
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Maintain cargo records and monitor real-time container progression from discharge to gate clearance.
-            </p>
+    <div className="space-y-5">
+      {/* Filter & Actions Bar */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search container number..."
+              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30 focus:border-maritime-sky"
+            />
           </div>
+          <button
+            type="submit"
+            className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+          >
+            Search
+          </button>
+        </form>
+
+        <div className="flex items-center gap-2 justify-end">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+          >
+            <option value="">All Statuses</option>
+            <option value="INBOUND">Inbound</option>
+            <option value="DISCHARGED">Discharged</option>
+            <option value="IN_YARD">In Yard</option>
+            <option value="READY_FOR_PICKUP">Ready for Pickup</option>
+            <option value="DEPARTED">Departed</option>
+          </select>
 
           <button
-            onClick={() => setShowRegisterModal(true)}
-            className="inline-flex items-center px-4 py-2 rounded-lg bg-maritime-sky text-white text-xs font-semibold hover:bg-opacity-90 shadow-sm"
+            onClick={fetchContainers}
+            disabled={loading}
+            className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+            title="Refresh"
           >
-            <Plus className="w-4 h-4 mr-1.5" />
-            Register Container (Rule 2)
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
-        </div>
 
-        {/* Filter Bar */}
-        <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <form onSubmit={handleSearchSubmit} className="flex items-center space-x-2 w-full sm:w-auto">
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search container number..."
-                className="w-full pl-9 pr-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud text-xs focus:outline-none focus:ring-1 focus:ring-maritime-sky"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-3 py-2 rounded-lg bg-maritime-cloud border border-maritime-steel hover:bg-slate-100 text-xs font-medium text-slate-700"
-            >
-              Search
-            </button>
-          </form>
-
-          <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud text-xs font-medium text-slate-700"
-            >
-              <option value="">All Statuses</option>
-              <option value="INBOUND">Inbound</option>
-              <option value="DISCHARGED">Discharged</option>
-              <option value="IN_YARD">In Yard</option>
-              <option value="READY_FOR_PICKUP">Ready for Pickup</option>
-              <option value="DEPARTED">Departed</option>
-            </select>
-
-            <button
-              onClick={fetchContainers}
-              disabled={loading}
-              className="p-2 rounded-lg border border-maritime-steel hover:bg-maritime-cloud text-slate-600 text-xs"
-              title="Refresh"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
+          <button
+            onClick={() => {
+              setFormError(null);
+              setShowRegisterModal(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white text-xs font-medium transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Register Container</span>
+          </button>
         </div>
       </div>
 
       {/* Containers Table */}
-      <div className="bg-maritime-white rounded-xl border border-maritime-steel shadow-sm overflow-hidden">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-maritime-cloud text-slate-600 border-b border-maritime-steel">
+            <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
               <tr>
-                <th className="py-3 px-4 font-semibold">Container Number (Rule 2)</th>
-                <th className="py-3 px-4 font-semibold">Vessel Assignment</th>
-                <th className="py-3 px-4 font-semibold">Type & Weight</th>
-                <th className="py-3 px-4 font-semibold">Cargo Description</th>
-                <th className="py-3 px-4 font-semibold">Current Status</th>
-                <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                <th className="py-3 px-4 font-medium">Container Number</th>
+                <th className="py-3 px-4 font-medium">Carrier Vessel</th>
+                <th className="py-3 px-4 font-medium">Type & Weight</th>
+                <th className="py-3 px-4 font-medium">Cargo Description</th>
+                <th className="py-3 px-4 font-medium">Status</th>
+                <th className="py-3 px-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-maritime-steel/60">
+            <tbody className="divide-y divide-slate-100">
               {containers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
-                    No containers found matching criteria.
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    {loading ? 'Loading containers...' : 'No containers found matching criteria.'}
                   </td>
                 </tr>
               ) : (
                 containers.map((c) => (
-                  <tr key={c.id} className="hover:bg-maritime-ice/40 transition-colors">
-                    <td className="py-3.5 px-4 font-mono font-bold text-maritime-sky">
+                  <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="py-3.5 px-4 font-mono font-semibold text-maritime-navy">
                       {c.container_number}
                     </td>
-                    <td className="py-3.5 px-4 text-slate-700 flex items-center space-x-1.5">
-                      <Ship className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{c.vessel_name || 'Shore-side'}</span>
+                    <td className="py-3.5 px-4 text-slate-700">
+                      <div className="flex items-center gap-1.5">
+                        <Ship className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>{c.vessel_name || 'Shore-side'}</span>
+                      </div>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-600">
-                      <span className="font-semibold">{c.container_type}</span> ({c.weight_tons} T)
+                    <td className="py-3.5 px-4 text-slate-600 tabular-nums">
+                      <span className="font-medium text-slate-800">{c.container_type}</span> · {c.weight_tons}T
                     </td>
                     <td className="py-3.5 px-4 text-slate-600 truncate max-w-xs">
                       {c.cargo_description || 'General Cargo'}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getStatusBadge(c.status)}`}>
-                        {c.status.replace('_', ' ')}
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${getStatusBadge(
+                          c.status
+                        )}`}
+                      >
+                        {c.status.replace(/_/g, ' ')}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-right space-x-2">
+                    <td className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap">
                       <button
                         onClick={() => handleOpenStatusModal(c)}
-                        className="px-2.5 py-1 rounded text-[11px] font-medium border border-maritime-steel bg-maritime-cloud hover:bg-slate-100 text-maritime-navy"
+                        className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
                       >
-                        Change Status
+                        Update Status
                       </button>
                       <button
                         onClick={() => handleViewHistory(c)}
-                        className="px-2.5 py-1 rounded text-[11px] font-medium border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 inline-flex items-center"
-                        title="Audit Log (Rule 9)"
+                        className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 inline-flex items-center gap-1"
                       >
-                        <History className="w-3 h-3 mr-1" />
-                        Audit History
+                        <History className="w-3 h-3 text-slate-500" />
+                        <span>History</span>
                       </button>
                     </td>
                   </tr>
@@ -295,40 +271,50 @@ export default function ContainerManagement() {
 
       {/* Modal: Register Container */}
       {showRegisterModal && (
-        <div className="fixed inset-0 bg-maritime-dark/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 max-w-md w-full shadow-lg">
-            <h4 className="text-base font-bold text-maritime-navy mb-1">Register Container Unit</h4>
-            <p className="text-xs text-slate-500 mb-4">Enforces unique container identifier per BRD Rule 2.</p>
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900">Register Container</h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Add a new cargo unit to the terminal manifest.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowRegisterModal(false)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
             {formError && (
-              <div className="text-xs text-red-600 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
                 {formError}
               </div>
             )}
 
-            <form onSubmit={handleRegisterContainer} className="space-y-3 text-xs">
+            <form onSubmit={handleRegisterContainer} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Container Number (Unique - Rule 2)
-                </label>
+                <label className="block font-medium text-slate-700 mb-1">Container Number</label>
                 <input
                   type="text"
                   required
                   value={containerNumber}
                   onChange={(e) => setContainerNumber(e.target.value)}
                   placeholder="e.g. MSCU-9928174"
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud font-mono uppercase"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-maritime-sky/30 focus:border-maritime-sky"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Associated Carrier Vessel</label>
+                <label className="block font-medium text-slate-700 mb-1">Carrier Vessel</label>
                 <select
                   value={vesselId}
                   onChange={(e) => setVesselId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 >
-                  <option value="">None / Shore-side Unassigned</option>
+                  <option value="">Shore-side / Unassigned</option>
                   {vessels.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.vessel_name} ({v.vessel_code})
@@ -339,11 +325,11 @@ export default function ContainerManagement() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Container Type</label>
+                  <label className="block font-medium text-slate-700 mb-1">Type</label>
                   <select
                     value={containerType}
                     onChange={(e) => setContainerType(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                   >
                     <option value="20FT_DRY">20ft Standard Dry</option>
                     <option value="40FT_DRY">40ft High Cube</option>
@@ -352,43 +338,43 @@ export default function ContainerManagement() {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Gross Weight (Tons)</label>
+                  <label className="block font-medium text-slate-700 mb-1">Gross Weight (Tons)</label>
                   <input
                     type="number"
                     step="0.1"
                     required
                     value={weightTons}
                     onChange={(e) => setWeightTons(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Cargo Description</label>
+                <label className="block font-medium text-slate-700 mb-1">Cargo Description</label>
                 <input
                   type="text"
                   value={cargoDesc}
                   onChange={(e) => setCargoDesc(e.target.value)}
                   placeholder="e.g. Telecommunication Equipment"
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 />
               </div>
 
-              <div className="pt-3 flex justify-end space-x-2">
+              <div className="pt-3 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowRegisterModal(false)}
-                  className="px-3.5 py-2 rounded-lg border border-maritime-steel hover:bg-maritime-cloud text-slate-600 font-semibold"
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-maritime-sky text-white font-semibold hover:bg-opacity-90 disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white font-medium disabled:opacity-50"
                 >
-                  {saving ? 'Registering...' : 'Register Container'}
+                  {saving ? 'Saving...' : 'Register Container'}
                 </button>
               </div>
             </form>
@@ -398,20 +384,30 @@ export default function ContainerManagement() {
 
       {/* Modal: Update Container Status */}
       {statusModal && (
-        <div className="fixed inset-0 bg-maritime-dark/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 max-w-md w-full shadow-lg">
-            <h4 className="text-base font-bold text-maritime-navy mb-1">Update Container Status</h4>
-            <p className="text-xs text-slate-500 mb-4">
-              Transition unit <strong className="font-mono text-maritime-sky">{statusModal.container_number}</strong>. This event is automatically audited per <strong>BRD Rule 9</strong>.
-            </p>
-
-            <form onSubmit={handleSaveStatus} className="space-y-3 text-xs">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
+            <div className="flex items-start justify-between mb-4">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Target Status Stage</label>
+                <h4 className="text-sm font-semibold text-slate-900">Update Container Status</h4>
+                <p className="text-xs text-slate-500 mt-0.5 font-mono">
+                  {statusModal.container_number}
+                </p>
+              </div>
+              <button
+                onClick={() => setStatusModal(null)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveStatus} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Target Stage</label>
                 <select
                   value={targetStatus}
                   onChange={(e) => setTargetStatus(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud font-medium"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 >
                   <option value="INBOUND">Inbound (Vessel en route)</option>
                   <option value="DISCHARGED">Discharged (Unloaded at berth)</option>
@@ -422,29 +418,29 @@ export default function ContainerManagement() {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Audit Notes / Reason</label>
+                <label className="block font-medium text-slate-700 mb-1">Notes</label>
                 <textarea
                   rows={2}
                   value={statusNotes}
                   onChange={(e) => setStatusNotes(e.target.value)}
-                  placeholder="e.g. Quayside crane unloaded container to shore transfer..."
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud"
+                  placeholder="Optional transition notes..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 />
               </div>
 
-              <div className="pt-3 flex justify-end space-x-2">
+              <div className="pt-3 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setStatusModal(null)}
-                  className="px-3.5 py-2 rounded-lg border border-maritime-steel hover:bg-maritime-cloud text-slate-600 font-semibold"
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-maritime-sky text-white font-semibold hover:bg-opacity-90"
+                  className="px-4 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white font-medium"
                 >
-                  Commit Status Transition
+                  Save Status
                 </button>
               </div>
             </form>
@@ -452,57 +448,56 @@ export default function ContainerManagement() {
         </div>
       )}
 
-      {/* Modal: View Container Audit History (Rule 9) */}
+      {/* Modal: Status Audit History */}
       {historyModal && (
-        <div className="fixed inset-0 bg-maritime-dark/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 max-w-lg w-full shadow-lg max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-maritime-steel">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-lg w-full shadow-xl max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
-                <h4 className="text-base font-bold text-maritime-navy">
-                  Status Audit Trail
-                </h4>
-                <p className="text-xs text-slate-500 font-mono">
-                  {historyModal.container_number} • <span className="text-maritime-sky">BRD Rule 9 Compliance</span>
+                <h4 className="text-sm font-semibold text-slate-900">Status History</h4>
+                <p className="text-xs text-slate-500 font-mono mt-0.5">
+                  {historyModal.container_number}
                 </p>
               </div>
               <button
                 onClick={() => setHistoryModal(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-maritime-cloud"
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto py-4 space-y-4">
+            <div className="flex-1 overflow-y-auto py-4">
               {historyLoading ? (
                 <div className="text-center py-8 text-slate-400 text-xs">
-                  <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-maritime-sky" />
-                  Loading audit log records...
+                  Loading status history...
                 </div>
               ) : historyRecords.length === 0 ? (
                 <div className="text-center py-8 text-slate-400 text-xs">
-                  No status transition records found.
+                  No status transitions recorded.
                 </div>
               ) : (
-                <div className="relative border-l-2 border-maritime-steel ml-4 pl-4 space-y-4">
+                <div className="relative border-l border-slate-200 ml-3 pl-5 space-y-4">
                   {historyRecords.map((hr) => (
-                    <div key={hr.id} className="relative group">
-                      <div className="absolute -left-[23px] top-1 w-3.5 h-3.5 rounded-full bg-maritime-sky border-2 border-white"></div>
-                      <div className="bg-maritime-cloud rounded-lg p-3 border border-maritime-steel">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-xs text-maritime-navy">
-                            {hr.previous_status ? `${hr.previous_status} ➔ ${hr.new_status}` : `Initial: ${hr.new_status}`}
+                    <div key={hr.id} className="relative">
+                      <div className="absolute -left-[25px] top-1.5 w-2.5 h-2.5 rounded-full bg-maritime-sky ring-4 ring-white" />
+                      <div className="bg-slate-50 rounded-lg p-3 border border-slate-200/80">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-xs text-slate-900">
+                            {hr.previous_status
+                              ? `${hr.previous_status.replace(/_/g, ' ')} → ${hr.new_status.replace(/_/g, ' ')}`
+                              : `Initial: ${hr.new_status.replace(/_/g, ' ')}`}
                           </span>
-                          <span className="text-[10px] text-slate-500 font-mono">
+                          <span className="text-[11px] text-slate-400 font-mono">
                             {new Date(hr.changed_at).toLocaleString()}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-600 mt-1 italic">
-                          "{hr.notes || 'Status updated'}"
-                        </p>
-                        <div className="mt-2 pt-2 border-t border-maritime-steel/40 flex items-center text-[10px] text-slate-500">
-                          <User className="w-3 h-3 mr-1 text-slate-400" />
-                          <span>Logged by: <strong>{hr.operator_name || 'System'}</strong></span>
+                        {hr.notes && (
+                          <p className="text-xs text-slate-600 mt-1">{hr.notes}</p>
+                        )}
+                        <div className="mt-2 pt-2 border-t border-slate-200/60 flex items-center text-[11px] text-slate-500 gap-1">
+                          <User className="w-3 h-3 text-slate-400" />
+                          <span>{hr.operator_name || 'System'}</span>
                         </div>
                       </div>
                     </div>
@@ -511,10 +506,10 @@ export default function ContainerManagement() {
               )}
             </div>
 
-            <div className="pt-3 border-t border-maritime-steel flex justify-end">
+            <div className="pt-3 border-t border-slate-200 flex justify-end">
               <button
                 onClick={() => setHistoryModal(null)}
-                className="px-4 py-1.5 rounded-lg border border-maritime-steel text-xs font-semibold text-slate-600 hover:bg-maritime-cloud"
+                className="px-4 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 Close
               </button>

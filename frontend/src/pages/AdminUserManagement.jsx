@@ -1,14 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Users, UserPlus, CheckCircle2, XCircle, Shield, RefreshCw } from 'lucide-react';
+import { UserPlus, CheckCircle2, XCircle, RefreshCw, X } from 'lucide-react';
 import api from '../api/client';
+import { useToast } from '../context/ToastContext';
 
 export default function AdminUserManagement() {
+  const toast = useToast();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [showModal, setShowModal] = useState(false);
 
-  // New user form state
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('password123');
@@ -21,7 +22,7 @@ export default function AdminUserManagement() {
       const res = await api.get('/api/users');
       setUsers(res.data);
     } catch (err) {
-      console.error('Failed to load users:', err);
+      toast.error('Failed to load user directory');
     } finally {
       setLoading(false);
     }
@@ -35,9 +36,10 @@ export default function AdminUserManagement() {
     try {
       const newStatus = !user.is_active;
       await api.patch(`/api/users/${user.id}/status?is_active=${newStatus}`);
-      setUsers(users.map(u => u.id === user.id ? { ...u, is_active: newStatus } : u));
+      setUsers(users.map((u) => (u.id === user.id ? { ...u, is_active: newStatus } : u)));
+      toast.success(`${user.full_name} ${newStatus ? 'activated' : 'deactivated'}`);
     } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to update user status');
+      toast.error(err.response?.data?.detail || 'Failed to update user status');
     }
   };
 
@@ -53,6 +55,7 @@ export default function AdminUserManagement() {
         role_names: [selectedRole],
         is_active: true,
       });
+      toast.success(`Account created for ${fullName}`);
       setShowModal(false);
       setFullName('');
       setEmail('');
@@ -65,155 +68,175 @@ export default function AdminUserManagement() {
   };
 
   return (
-    <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 shadow-sm">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-maritime-steel gap-4">
+    <div className="space-y-5">
+      {/* Header Bar */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center space-x-2">
-            <Users className="w-5 h-5 text-maritime-sky" />
-            <h3 className="text-lg font-bold text-maritime-navy">
-              Port User Administration
-            </h3>
-            <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-purple-100 text-purple-800">
-              BRD Rule 12: Admin Only
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Create new port operators and manage active access status across terminal personnel.
+          <h2 className="text-sm font-semibold text-slate-900">Terminal Personnel</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Create operator accounts and manage active system access.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center gap-2">
           <button
             onClick={fetchUsers}
             disabled={loading}
-            className="p-2 rounded-lg border border-maritime-steel hover:bg-maritime-cloud text-slate-600 text-xs"
-            title="Refresh Users"
+            className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+            title="Refresh"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <button
-            onClick={() => setShowModal(true)}
-            className="inline-flex items-center px-3.5 py-2 rounded-lg bg-maritime-sky text-white text-xs font-semibold hover:bg-opacity-90 shadow-sm"
+            onClick={() => {
+              setFormError(null);
+              setShowModal(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white text-xs font-medium transition-colors"
           >
-            <UserPlus className="w-3.5 h-3.5 mr-1.5" />
-            Add User Account
+            <UserPlus className="w-4 h-4" />
+            <span>Add User</span>
           </button>
         </div>
       </div>
 
       {/* Users Table */}
-      <div className="mt-4 overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-maritime-cloud text-slate-600 border-b border-maritime-steel">
-            <tr>
-              <th className="py-2.5 px-3 font-semibold">User</th>
-              <th className="py-2.5 px-3 font-semibold">Email</th>
-              <th className="py-2.5 px-3 font-semibold">Assigned Roles</th>
-              <th className="py-2.5 px-3 font-semibold">Status</th>
-              <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-maritime-steel/60">
-            {users.map((u) => (
-              <tr key={u.id} className="hover:bg-maritime-ice/40 transition-colors">
-                <td className="py-3 px-3 font-bold text-maritime-navy">
-                  {u.full_name}
-                </td>
-                <td className="py-3 px-3 text-slate-600 font-mono">
-                  {u.email}
-                </td>
-                <td className="py-3 px-3">
-                  <div className="flex flex-wrap gap-1">
-                    {u.roles?.map((r) => (
-                      <span key={r} className="text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
-                        {r.replace('_', ' ')}
-                      </span>
-                    ))}
-                  </div>
-                </td>
-                <td className="py-3 px-3">
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                    u.is_active ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'
-                  }`}>
-                    {u.is_active ? (
-                      <><CheckCircle2 className="w-3 h-3 mr-1" /> Active</>
-                    ) : (
-                      <><XCircle className="w-3 h-3 mr-1" /> Deactivated</>
-                    )}
-                  </span>
-                </td>
-                <td className="py-3 px-3 text-right">
-                  <button
-                    onClick={() => handleToggleStatus(u)}
-                    className={`px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
-                      u.is_active
-                        ? 'border-red-200 text-red-600 hover:bg-red-50'
-                        : 'border-emerald-200 text-emerald-600 hover:bg-emerald-50'
-                    }`}
-                  >
-                    {u.is_active ? 'Deactivate' : 'Activate'}
-                  </button>
-                </td>
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+              <tr>
+                <th className="py-3 px-4 font-medium">Name</th>
+                <th className="py-3 px-4 font-medium">Email</th>
+                <th className="py-3 px-4 font-medium">Role</th>
+                <th className="py-3 px-4 font-medium">Status</th>
+                <th className="py-3 px-4 font-medium text-right">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {users.map((u) => (
+                <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                  <td className="py-3.5 px-4 font-semibold text-slate-900">
+                    {u.full_name}
+                  </td>
+                  <td className="py-3.5 px-4 text-slate-600 font-mono">{u.email}</td>
+                  <td className="py-3.5 px-4">
+                    <div className="flex flex-wrap gap-1">
+                      {u.roles?.map((r) => (
+                        <span
+                          key={r}
+                          className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
+                        >
+                          {r.replace(/_/g, ' ')}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                        u.is_active
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-red-50 text-red-700 border-red-200'
+                      }`}
+                    >
+                      {u.is_active ? (
+                        <>
+                          <CheckCircle2 className="w-3 h-3" /> Active
+                        </>
+                      ) : (
+                        <>
+                          <XCircle className="w-3 h-3" /> Inactive
+                        </>
+                      )}
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-4 text-right">
+                    <button
+                      onClick={() => handleToggleStatus(u)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                        u.is_active
+                          ? 'border-red-200 text-red-600 hover:bg-red-50'
+                          : 'border-emerald-200 text-emerald-600 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {u.is_active ? 'Deactivate' : 'Activate'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Create User Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-maritime-dark/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 max-w-md w-full shadow-lg">
-            <h4 className="text-base font-bold text-maritime-navy mb-3">Create Port User</h4>
-            
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900">Create Operator Account</h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Assign credentials and terminal role permissions.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowModal(false)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
             {formError && (
-              <div className="text-xs text-red-600 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
                 {formError}
               </div>
             )}
 
-            <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
+            <form onSubmit={handleCreateUser} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Full Name</label>
+                <label className="block font-medium text-slate-700 mb-1">Full Name</label>
                 <input
                   type="text"
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="e.g. Captain James Cook"
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Email</label>
+                <label className="block font-medium text-slate-700 mb-1">Work Email</label>
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="cook@smartport.com"
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Initial Password</label>
+                <label className="block font-medium text-slate-700 mb-1">Initial Password</label>
                 <input
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Role Assignment</label>
+                <label className="block font-medium text-slate-700 mb-1">Role</label>
                 <select
                   value={selectedRole}
                   onChange={(e) => setSelectedRole(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud font-medium"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 >
                   <option value="ADMIN">Port Administrator</option>
                   <option value="OPERATIONS_OFFICER">Operations Officer</option>
@@ -223,20 +246,20 @@ export default function AdminUserManagement() {
                 </select>
               </div>
 
-              <div className="pt-3 flex justify-end space-x-2">
+              <div className="pt-3 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="px-3.5 py-2 rounded-lg border border-maritime-steel hover:bg-maritime-cloud text-slate-600 font-semibold"
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="px-4 py-2 rounded-lg bg-maritime-sky text-white font-semibold hover:bg-opacity-90 disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white font-medium disabled:opacity-50"
                 >
-                  {creating ? 'Saving...' : 'Create Account'}
+                  {creating ? 'Creating...' : 'Create Account'}
                 </button>
               </div>
             </form>

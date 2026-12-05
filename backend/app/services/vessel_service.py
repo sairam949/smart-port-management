@@ -70,6 +70,7 @@ def update_vessel(db: Session, vessel_id: str, vessel_update: VesselUpdate) -> V
     vessel.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(vessel)
+    vessel.container_count = db.query(Container).filter(Container.vessel_id == vessel.id).count()
     return vessel
 
 def delete_vessel(db: Session, vessel_id: str) -> dict:

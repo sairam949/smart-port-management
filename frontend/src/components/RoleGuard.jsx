@@ -1,25 +1,19 @@
 import React from 'react';
-import { useAuth } from '../context/AuthContext';
 import { ShieldAlert } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
-export default function RoleGuard({ allowedRoles = [], children, fallback = null }) {
-  const { user, hasAnyRole } = useAuth();
+export default function RoleGuard({ allowedRoles = [], children }) {
+  const { hasAnyRole } = useAuth();
 
-  if (!user) {
-    return fallback;
-  }
-
-  const allowed = hasAnyRole(allowedRoles);
-
-  if (!allowed) {
-    if (fallback) return fallback;
+  if (allowedRoles.length > 0 && !hasAnyRole(allowedRoles)) {
     return (
-      <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-center text-red-800">
-        <ShieldAlert className="w-10 h-10 mx-auto text-red-500 mb-2" />
-        <h3 className="font-bold text-base">Restricted Access (BRD Rule 8)</h3>
-        <p className="text-xs text-red-600 mt-1 max-w-md mx-auto">
-          Your active role (<strong className="underline">{user.roles?.join(', ') || 'None'}</strong>) does not have permission to view this section.
-          Requires: <strong>{allowedRoles.join(' or ')}</strong>.
+      <div className="bg-white border border-slate-200 rounded-xl p-10 text-center max-w-md mx-auto my-8">
+        <div className="w-11 h-11 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-3">
+          <ShieldAlert className="w-5 h-5" />
+        </div>
+        <h3 className="text-sm font-semibold text-slate-900">Access Restricted</h3>
+        <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+          Your current role does not have permission to view this module. Contact a terminal administrator if you require access.
         </p>
       </div>
     );

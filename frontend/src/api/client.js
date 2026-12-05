@@ -27,6 +27,7 @@ api.interceptors.response.use(
     if (error.response && error.response.status === 401) {
       localStorage.removeItem('smartport_token');
       localStorage.removeItem('smartport_user');
+      window.dispatchEvent(new Event('smartport:auth-expired'));
     }
     return Promise.reject(error);
   }

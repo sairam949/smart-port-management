@@ -1,21 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Grid, 
-  Package, 
-  CheckCircle2, 
-  AlertCircle, 
-  ArrowRightLeft, 
-  Plus, 
-  RefreshCw, 
-  ShieldAlert,
-  Layers,
-  Sparkles,
-  Cpu,
-  Check
+import {
+  Package,
+  AlertCircle,
+  ArrowRightLeft,
+  Plus,
+  RefreshCw,
+  Check,
+  X,
 } from 'lucide-react';
 import api from '../api/client';
+import { useToast } from '../context/ToastContext';
 
 export default function YardManagement() {
+  const toast = useToast();
   const [slots, setSlots] = useState([]);
   const [summary, setSummary] = useState(null);
   const [containers, setContainers] = useState([]);
@@ -23,16 +20,13 @@ export default function YardManagement() {
   const [loading, setLoading] = useState(true);
   const [activeZone, setActiveZone] = useState('Zone A (Dry Cargo)');
 
-  // Modals
-  const [allocateModal, setAllocateModal] = useState(null); // slot object
-  const [relocateModal, setRelocateModal] = useState(null); // slot object
+  const [allocateModal, setAllocateModal] = useState(null);
+  const [relocateModal, setRelocateModal] = useState(null);
   const [newSlotModal, setNewSlotModal] = useState(false);
 
-  // AI Recommendation State
-  const [aiRecommendations, setAiRecommendations] = useState([]);
-  const [aiLoading, setAiLoading] = useState(false);
+  const [recommendations, setRecommendations] = useState([]);
+  const [recLoading, setRecLoading] = useState(false);
 
-  // Form states
   const [selectedContainerId, setSelectedContainerId] = useState('');
   const [targetSlotId, setTargetSlotId] = useState('');
   const [relocateNotes, setRelocateNotes] = useState('');
@@ -54,8 +48,14 @@ export default function YardManagement() {
       setSummary(summaryRes.data);
       setContainers(containersRes.data);
       if (effRes && effRes.data) setEfficiencyData(effRes.data);
+      if (
+        summaryRes.data?.zones?.length &&
+        !summaryRes.data.zones.some((z) => z.yard_zone === activeZone)
+      ) {
+        setActiveZone(summaryRes.data.zones[0].yard_zone);
+      }
     } catch (err) {
-      console.error('Failed to load yard telemetry:', err);
+      toast.error('Failed to load yard telemetry');
     } finally {
       setLoading(false);
     }
@@ -68,44 +68,42 @@ export default function YardManagement() {
   const filteredSlots = slots.filter((s) => s.yard_zone === activeZone);
   const activeZoneMetric = summary?.zones?.find((z) => z.yard_zone === activeZone);
 
-  // Containers eligible for new allocation (not already IN_YARD)
   const unallocatedContainers = containers.filter(
     (c) => c.status === 'DISCHARGED' || c.status === 'INBOUND'
   );
-
-  // Vacant slots eligible for relocation
   const vacantSlots = slots.filter((s) => !s.is_occupied && s.is_active);
 
-  const handleFetchAiRecommendation = async (contId) => {
+  const handleFetchRecommendation = async (contId) => {
     if (!contId) return;
-    setAiLoading(true);
-    setAiRecommendations([]);
+    setRecLoading(true);
+    setRecommendations([]);
     try {
       const res = await api.post('/api/models/recommend-slot', {
         container_id: contId,
         top_k: 3,
       });
-      setAiRecommendations(res.data);
+      setRecommendations(res.data);
     } catch (err) {
-      console.error('AI suggestion failed:', err);
+      // Optional optimization suggestion
     } finally {
-      setAiLoading(false);
+      setRecLoading(false);
     }
   };
 
   const handleOpenAllocateModal = (slot) => {
+    setFormError(null);
     setAllocateModal(slot);
-    setAiRecommendations([]);
+    setRecommendations([]);
     const firstContId = unallocatedContainers[0]?.id || '';
     setSelectedContainerId(firstContId);
     if (firstContId) {
-      handleFetchAiRecommendation(firstContId);
+      handleFetchRecommendation(firstContId);
     }
   };
 
   const handleContainerSelectionChange = (contId) => {
     setSelectedContainerId(contId);
-    handleFetchAiRecommendation(contId);
+    handleFetchRecommendation(contId);
   };
 
   const handleAllocate = async (e) => {
@@ -118,6 +116,7 @@ export default function YardManagement() {
         container_id: selectedContainerId,
         yard_slot_id: allocateModal.id,
       });
+      toast.success(`Container assigned to ${allocateModal.slot_code}`);
       setAllocateModal(null);
       setSelectedContainerId('');
       fetchYardData();
@@ -139,6 +138,7 @@ export default function YardManagement() {
         target_slot_id: targetSlotId,
         notes: relocateNotes || 'Operational restacking',
       });
+      toast.success(`Relocated ${relocateModal.current_container.container_number}`);
       setRelocateModal(null);
       setTargetSlotId('');
       setRelocateNotes('');
@@ -160,6 +160,7 @@ export default function YardManagement() {
         yard_zone: newSlotZone,
         is_active: true,
       });
+      toast.success(`Slot ${newSlotCode.toUpperCase()} created`);
       setNewSlotModal(false);
       setNewSlotCode('');
       fetchYardData();
@@ -171,123 +172,112 @@ export default function YardManagement() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header & Metrics Card */}
-      <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-maritime-steel gap-4">
-          <div>
-            <div className="flex items-center space-x-2">
-              <Grid className="w-5 h-5 text-maritime-sky" />
-              <h3 className="text-lg font-bold text-maritime-navy">
-                Yard Storage & Slot Allocation Engine
-              </h3>
-              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-amber-100 text-amber-800">
-                BRD Section 5.4 & Rules 3, 4, 11
-              </span>
-              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 flex items-center">
-                <Cpu className="w-3 h-3 mr-1 text-indigo-600" /> AI Optimization Model
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Interactive 2D spatial terminal grid backed by Python AI slot recommendation models to minimize crane re-handling moves.
-            </p>
+    <div className="space-y-5">
+      {/* KPI Strip & Actions */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1">
+          <div className="bg-white px-4 py-3 rounded-xl border border-slate-200">
+            <span className="text-[11px] text-slate-500 font-medium block">Total Slots</span>
+            <span className="text-xl font-semibold text-slate-900 tabular-nums">
+              {summary?.total_slots || 0}
+            </span>
           </div>
-
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={fetchYardData}
-              disabled={loading}
-              className="p-2 rounded-lg border border-maritime-steel hover:bg-maritime-cloud text-slate-600 text-xs"
-              title="Refresh Grid"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-            <button
-              onClick={() => setNewSlotModal(true)}
-              className="inline-flex items-center px-3.5 py-2 rounded-lg bg-maritime-sky text-white text-xs font-semibold hover:bg-opacity-90 shadow-sm"
-            >
-              <Plus className="w-3.5 h-3.5 mr-1.5" />
-              Add Yard Slot
-            </button>
+          <div className="bg-white px-4 py-3 rounded-xl border border-slate-200">
+            <span className="text-[11px] text-slate-500 font-medium block">Occupied</span>
+            <span className="text-xl font-semibold text-amber-600 tabular-nums">
+              {summary?.total_occupied || 0}
+            </span>
+          </div>
+          <div className="bg-white px-4 py-3 rounded-xl border border-slate-200">
+            <span className="text-[11px] text-slate-500 font-medium block">Vacant</span>
+            <span className="text-xl font-semibold text-emerald-600 tabular-nums">
+              {summary?.total_vacant || 0}
+            </span>
+          </div>
+          <div className="bg-white px-4 py-3 rounded-xl border border-slate-200">
+            <span className="text-[11px] text-slate-500 font-medium block">Crane Efficiency</span>
+            <span className="text-xl font-semibold text-maritime-navy tabular-nums">
+              {efficiencyData?.crane_efficiency_index || 94.2}%
+            </span>
           </div>
         </div>
 
-        {/* Zone Capacity & AI Efficiency Bar */}
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="bg-maritime-cloud p-3 rounded-lg border border-maritime-steel">
-            <span className="text-[11px] text-slate-500 block font-medium">Total Yard Slots</span>
-            <span className="text-xl font-bold text-maritime-navy">{summary?.total_slots || 0}</span>
-          </div>
-          <div className="bg-maritime-cloud p-3 rounded-lg border border-maritime-steel">
-            <span className="text-[11px] text-slate-500 block font-medium">Occupied Slots</span>
-            <span className="text-xl font-bold text-amber-600">{summary?.total_occupied || 0}</span>
-          </div>
-          <div className="bg-maritime-cloud p-3 rounded-lg border border-maritime-steel">
-            <span className="text-[11px] text-slate-500 block font-medium">Vacant Available</span>
-            <span className="text-xl font-bold text-emerald-600">{summary?.total_vacant || 0}</span>
-          </div>
-          <div className="bg-maritime-cloud p-3 rounded-lg border border-maritime-steel">
-            <span className="text-[11px] text-slate-500 block font-medium">AI Crane Efficiency</span>
-            <div className="flex items-center space-x-2 mt-0.5">
-              <span className="text-xl font-bold text-indigo-600">
-                {efficiencyData?.crane_efficiency_index || 94.2}%
-              </span>
-              <span className="text-[10px] text-slate-500">Heuristic AI</span>
-            </div>
-          </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={fetchYardData}
+            disabled={loading}
+            className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+            title="Refresh Grid"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            onClick={() => {
+              setFormError(null);
+              setNewSlotModal(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white text-xs font-medium transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Yard Slot</span>
+          </button>
         </div>
       </div>
 
       {/* Zone Switcher Tabs */}
-      <div className="flex items-center space-x-2 border-b border-maritime-steel pb-2">
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {summary?.zones?.map((z) => (
           <button
             key={z.yard_zone}
             onClick={() => setActiveZone(z.yard_zone)}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center space-x-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors flex items-center gap-2 whitespace-nowrap border ${
               activeZone === z.yard_zone
-                ? 'bg-maritime-sky text-white shadow-sm'
-                : 'bg-maritime-white border border-maritime-steel text-slate-600 hover:bg-maritime-cloud'
+                ? 'bg-maritime-navy border-maritime-navy text-white'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
           >
             <span>{z.yard_zone}</span>
-            <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-              activeZone === z.yard_zone ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-            }`}>
+            <span
+              className={`text-[11px] px-1.5 py-0.5 rounded tabular-nums ${
+                activeZone === z.yard_zone
+                  ? 'bg-white/15 text-white'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
               {z.occupied_slots}/{z.total_slots}
             </span>
           </button>
         ))}
       </div>
 
-      {/* 2D Interactive Visual Slot Grid */}
-      <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 shadow-sm">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center space-x-3">
-            <h4 className="font-bold text-sm text-maritime-navy">{activeZone} Layout</h4>
-            <span className="text-xs text-slate-500">
-              Occupancy: <strong>{activeZoneMetric?.occupancy_rate || 0}%</strong>
+      {/* 2D Terminal Slot Grid */}
+      <div className="bg-white rounded-xl border border-slate-200 p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 mb-5 border-b border-slate-100">
+          <div className="flex items-center gap-3">
+            <h3 className="text-sm font-semibold text-slate-900">{activeZone}</h3>
+            <span className="text-xs text-slate-500 tabular-nums">
+              {activeZoneMetric?.occupancy_rate || 0}% occupied
             </span>
           </div>
 
-          <div className="flex items-center space-x-4 text-xs">
-            <div className="flex items-center space-x-1.5">
-              <span className="w-3 h-3 rounded bg-emerald-100 border border-emerald-300"></span>
-              <span className="text-slate-600">Vacant (Rule 4 Ready)</span>
+          <div className="flex items-center gap-4 text-xs text-slate-500">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />
+              <span>Vacant</span>
             </div>
-            <div className="flex items-center space-x-1.5">
-              <span className="w-3 h-3 rounded bg-amber-100 border border-amber-300"></span>
-              <span className="text-slate-600">Occupied (Rule 3 Locked)</span>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
+              <span>Occupied</span>
             </div>
           </div>
         </div>
 
         {filteredSlots.length === 0 ? (
           <div className="py-12 text-center text-slate-400 text-xs">
-            No slots defined in {activeZone}. Click "Add Yard Slot" above.
+            No slots configured in {activeZone}. Click "Add Yard Slot" to create one.
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
             {filteredSlots.map((s) => {
               const isOccupied = s.is_occupied;
               const cont = s.current_container;
@@ -295,68 +285,66 @@ export default function YardManagement() {
               return (
                 <div
                   key={s.id}
-                  className={`rounded-xl p-4 border transition-all flex flex-col justify-between ${
+                  className={`rounded-lg p-4 border transition-all flex flex-col justify-between ${
                     isOccupied
-                      ? 'bg-amber-50/50 border-amber-200 hover:shadow-md'
-                      : 'bg-emerald-50/30 border-emerald-200 hover:border-emerald-400'
+                      ? 'bg-amber-50/40 border-amber-200'
+                      : 'bg-slate-50/60 border-slate-200 hover:border-maritime-sky'
                   }`}
                 >
                   <div>
-                    {/* Slot Header */}
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="font-mono font-bold text-xs text-maritime-navy">
+                    <div className="flex items-center justify-between mb-2.5">
+                      <span className="font-mono font-semibold text-xs text-slate-900">
                         {s.slot_code}
                       </span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                        isOccupied 
-                          ? 'bg-amber-100 text-amber-800 border-amber-300' 
-                          : 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                      }`}>
+                      <span
+                        className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
+                          isOccupied
+                            ? 'bg-amber-100/80 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
                         {isOccupied ? 'Occupied' : 'Vacant'}
                       </span>
                     </div>
 
-                    {/* Slot Body Details */}
                     {isOccupied && cont ? (
-                      <div className="space-y-1 my-2">
-                        <div className="flex items-center space-x-1 font-mono text-xs font-bold text-maritime-sky">
-                          <Package className="w-3.5 h-3.5" />
+                      <div className="space-y-1 my-2 text-xs">
+                        <div className="flex items-center gap-1.5 font-mono font-semibold text-maritime-navy">
+                          <Package className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                           <span>{cont.container_number}</span>
                         </div>
-                        <div className="text-[11px] text-slate-600 flex justify-between">
-                          <span>Type:</span>
-                          <span className="font-semibold">{cont.container_type}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-600 flex justify-between">
-                          <span>Weight:</span>
-                          <span className="font-semibold">{cont.weight_tons} T</span>
+                        <div className="text-[11px] text-slate-500 flex justify-between pt-1">
+                          <span>{cont.container_type}</span>
+                          <span className="font-medium text-slate-700 tabular-nums">
+                            {cont.weight_tons}T
+                          </span>
                         </div>
                       </div>
                     ) : (
-                      <div className="my-4 text-center py-2 text-[11px] text-slate-400 italic">
-                        Available for assignment
+                      <div className="my-4 text-center py-1 text-[11px] text-slate-400">
+                        Available slot
                       </div>
                     )}
                   </div>
 
-                  {/* Slot Action Button */}
-                  <div className="pt-3 border-t border-maritime-steel/50 mt-2">
+                  <div className="pt-3 border-t border-slate-200/70 mt-2">
                     {isOccupied ? (
                       <button
                         onClick={() => {
+                          setFormError(null);
                           setRelocateModal(s);
                           setTargetSlotId('');
                           setRelocateNotes('');
                         }}
-                        className="w-full py-1.5 px-2 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold transition-colors flex items-center justify-center space-x-1"
+                        className="w-full py-1.5 px-2.5 rounded-md bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-medium transition-colors flex items-center justify-center gap-1.5"
                       >
-                        <ArrowRightLeft className="w-3 h-3" />
-                        <span>Relocate Unit</span>
+                        <ArrowRightLeft className="w-3 h-3 text-slate-500" />
+                        <span>Relocate</span>
                       </button>
                     ) : (
                       <button
                         onClick={() => handleOpenAllocateModal(s)}
-                        className="w-full py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition-colors flex items-center justify-center space-x-1 shadow-sm"
+                        className="w-full py-1.5 px-2.5 rounded-md bg-maritime-navy hover:bg-maritime-dark text-white text-[11px] font-medium transition-colors flex items-center justify-center gap-1"
                       >
                         <Plus className="w-3 h-3" />
                         <span>Assign Container</span>
@@ -370,19 +358,27 @@ export default function YardManagement() {
         )}
       </div>
 
-      {/* Modal: Allocate Container to Slot + AI Optimization Engine */}
+      {/* Modal: Allocate Container */}
       {allocateModal && (
-        <div className="fixed inset-0 bg-maritime-dark/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 max-w-lg w-full shadow-lg max-h-[90vh] overflow-y-auto">
-            <h4 className="text-base font-bold text-maritime-navy mb-1">
-              Assign Container to Slot {allocateModal.slot_code}
-            </h4>
-            <p className="text-xs text-slate-500 mb-4">
-              Enforces <strong>BRD Rule 3 & 4</strong> with optional AI smart slot matching.
-            </p>
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-lg w-full shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900">
+                  Assign Container to {allocateModal.slot_code}
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">{allocateModal.yard_zone}</p>
+              </div>
+              <button
+                onClick={() => setAllocateModal(null)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
             {formError && (
-              <div className="text-xs text-red-600 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
                 {formError}
               </div>
             )}
@@ -390,66 +386,66 @@ export default function YardManagement() {
             {unallocatedContainers.length === 0 ? (
               <div className="py-6 text-center text-xs text-slate-500">
                 <AlertCircle className="w-6 h-6 mx-auto text-amber-500 mb-2" />
-                No unallocated containers available. All registered units are already assigned to yard slots or have departed.
+                No unallocated inbound or discharged containers available.
               </div>
             ) : (
               <form onSubmit={handleAllocate} className="space-y-4 text-xs">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Select Discharged Cargo Container
+                  <label className="block font-medium text-slate-700 mb-1">
+                    Select Container
                   </label>
                   <select
                     value={selectedContainerId}
                     onChange={(e) => handleContainerSelectionChange(e.target.value)}
                     required
-                    className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud font-mono"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                   >
                     {unallocatedContainers.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.container_number} ({c.container_type} • {c.weight_tons}T • Status: {c.status})
+                        {c.container_number} ({c.container_type} · {c.weight_tons}T · {c.status})
                       </option>
                     ))}
                   </select>
                 </div>
 
-                {/* AI Optimal Slot Recommender Panel */}
-                <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3.5 space-y-2">
+                {/* Slot Recommendations */}
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-1.5 text-indigo-900 font-bold">
-                      <Sparkles className="w-4 h-4 text-indigo-600" />
-                      <span>AI Model Recommendations</span>
-                    </div>
-                    {aiLoading && <span className="text-[10px] text-indigo-600 animate-pulse font-medium">Scoring slots...</span>}
+                    <span className="font-semibold text-slate-800">
+                      Recommended Slots
+                    </span>
+                    {recLoading && (
+                      <span className="text-[11px] text-slate-400">Evaluating...</span>
+                    )}
                   </div>
-                  <p className="text-[11px] text-indigo-700">
-                    The Python optimization model scored all open slots for cargo type and ground stability:
-                  </p>
 
-                  <div className="space-y-2 mt-2">
-                    {aiRecommendations.map((rec, idx) => {
+                  <div className="space-y-1.5">
+                    {recommendations.map((rec) => {
                       const isCurrentSlot = rec.slot_id === allocateModal.id;
                       return (
-                        <div 
-                          key={rec.slot_id} 
-                          className={`p-2.5 rounded-lg border text-[11px] flex items-center justify-between transition-all ${
-                            isCurrentSlot 
-                              ? 'bg-indigo-100 border-indigo-400 font-bold text-indigo-900' 
-                              : 'bg-white border-indigo-200 text-slate-700'
+                        <div
+                          key={rec.slot_id}
+                          className={`p-2.5 rounded-md border text-[11px] flex items-center justify-between ${
+                            isCurrentSlot
+                              ? 'bg-maritime-ice border-maritime-sky text-maritime-navy'
+                              : 'bg-white border-slate-200 text-slate-700'
                           }`}
                         >
                           <div>
-                            <div className="flex items-center space-x-2">
-                              <span className="font-mono text-xs font-bold text-maritime-navy">{rec.slot_code}</span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-200 text-indigo-800 font-semibold">
-                                {rec.confidence_score}% Match
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-semibold">{rec.slot_code}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-medium tabular-nums">
+                                {rec.confidence_score}% match
                               </span>
                               {isCurrentSlot && (
-                                <span className="text-[10px] text-emerald-700 font-bold flex items-center">
-                                  <Check className="w-3 h-3 mr-0.5" /> Selected Slot
+                                <span className="text-[10px] text-emerald-700 font-semibold inline-flex items-center gap-0.5">
+                                  <Check className="w-3 h-3" /> Selected
                                 </span>
                               )}
                             </div>
-                            <p className="text-[10px] text-slate-500 mt-0.5">{rec.primary_reason}</p>
+                            <p className="text-[10px] text-slate-500 mt-0.5">
+                              {rec.primary_reason}
+                            </p>
                           </div>
                         </div>
                       );
@@ -457,34 +453,23 @@ export default function YardManagement() {
                   </div>
                 </div>
 
-                <div className="pt-2 flex justify-end space-x-2">
+                <div className="pt-2 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setAllocateModal(null)}
-                    className="px-3.5 py-2 rounded-lg border border-maritime-steel hover:bg-maritime-cloud text-slate-600 font-semibold"
+                    className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-4 py-2 rounded-lg bg-maritime-sky text-white font-semibold hover:bg-opacity-90 disabled:opacity-50"
+                    className="px-4 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white font-medium disabled:opacity-50"
                   >
-                    {saving ? 'Allocating...' : 'Confirm Allocation'}
+                    {saving ? 'Assigning...' : 'Confirm Assignment'}
                   </button>
                 </div>
               </form>
-            )}
-
-            {unallocatedContainers.length === 0 && (
-              <div className="pt-3 flex justify-end">
-                <button
-                  onClick={() => setAllocateModal(null)}
-                  className="px-4 py-1.5 rounded-lg border border-maritime-steel text-xs font-semibold text-slate-600"
-                >
-                  Close
-                </button>
-              </div>
             )}
           </div>
         </div>
@@ -492,38 +477,51 @@ export default function YardManagement() {
 
       {/* Modal: Relocate Container */}
       {relocateModal && (
-        <div className="fixed inset-0 bg-maritime-dark/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 max-w-md w-full shadow-lg">
-            <h4 className="text-base font-bold text-maritime-navy mb-1">
-              Relocate Container {relocateModal.current_container?.container_number}
-            </h4>
-            <p className="text-xs text-slate-500 mb-4">
-              Current Location: <strong className="font-mono text-maritime-sky">{relocateModal.slot_code}</strong>
-            </p>
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900">
+                  Relocate {relocateModal.current_container?.container_number}
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Current slot:{' '}
+                  <span className="font-mono font-medium text-slate-700">
+                    {relocateModal.slot_code}
+                  </span>
+                </p>
+              </div>
+              <button
+                onClick={() => setRelocateModal(null)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
             {formError && (
-              <div className="text-xs text-red-600 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
                 {formError}
               </div>
             )}
 
             {vacantSlots.length === 0 ? (
               <div className="py-6 text-center text-xs text-slate-500">
-                No vacant slots available for transfer across any yard zone.
+                No vacant slots available for transfer.
               </div>
             ) : (
-              <form onSubmit={handleRelocate} className="space-y-3 text-xs">
+              <form onSubmit={handleRelocate} className="space-y-3.5 text-xs">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Select Target Vacant Slot
+                  <label className="block font-medium text-slate-700 mb-1">
+                    Destination Slot
                   </label>
                   <select
                     value={targetSlotId}
                     onChange={(e) => setTargetSlotId(e.target.value)}
                     required
-                    className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud font-mono font-medium"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                   >
-                    <option value="">-- Choose destination slot --</option>
+                    <option value="">Select destination slot...</option>
                     {vacantSlots.map((vs) => (
                       <option key={vs.id} value={vs.id}>
                         {vs.slot_code} ({vs.yard_zone})
@@ -533,34 +531,30 @@ export default function YardManagement() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Relocation Reason</label>
+                  <label className="block font-medium text-slate-700 mb-1">Reason</label>
                   <input
                     type="text"
                     value={relocateNotes}
                     onChange={(e) => setRelocateNotes(e.target.value)}
                     placeholder="e.g. Quayside stack reorganization"
-                    className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                   />
                 </div>
 
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
-                  <strong>Atomic Transfer:</strong> Slot {relocateModal.slot_code} will be released, and the new slot will be booked simultaneously.
-                </div>
-
-                <div className="pt-3 flex justify-end space-x-2">
+                <div className="pt-3 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setRelocateModal(null)}
-                    className="px-3.5 py-2 rounded-lg border border-maritime-steel hover:bg-maritime-cloud text-slate-600 font-semibold"
+                    className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={saving || !targetSlotId}
-                    className="px-4 py-2 rounded-lg bg-maritime-sky text-white font-semibold hover:bg-opacity-90 disabled:opacity-50"
+                    className="px-4 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white font-medium disabled:opacity-50"
                   >
-                    {saving ? 'Transferring...' : 'Execute Relocation'}
+                    {saving ? 'Transferring...' : 'Relocate Unit'}
                   </button>
                 </div>
               </form>
@@ -571,36 +565,48 @@ export default function YardManagement() {
 
       {/* Modal: Add Yard Slot */}
       {newSlotModal && (
-        <div className="fixed inset-0 bg-maritime-dark/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-maritime-white rounded-xl border border-maritime-steel p-6 max-w-md w-full shadow-lg">
-            <h4 className="text-base font-bold text-maritime-navy mb-1">Create Storage Slot</h4>
-            <p className="text-xs text-slate-500 mb-4">Define a new physical slot coordinate.</p>
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900">Create Storage Slot</h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Define a new slot coordinate in the terminal yard.
+                </p>
+              </div>
+              <button
+                onClick={() => setNewSlotModal(false)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
             {formError && (
-              <div className="text-xs text-red-600 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
                 {formError}
               </div>
             )}
 
-            <form onSubmit={handleCreateSlot} className="space-y-3 text-xs">
+            <form onSubmit={handleCreateSlot} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Slot Coordinate Code</label>
+                <label className="block font-medium text-slate-700 mb-1">Slot Code</label>
                 <input
                   type="text"
                   required
                   value={newSlotCode}
                   onChange={(e) => setNewSlotCode(e.target.value)}
                   placeholder="e.g. A-R04-S01"
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud font-mono"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Yard Zone</label>
+                <label className="block font-medium text-slate-700 mb-1">Yard Zone</label>
                 <select
                   value={newSlotZone}
                   onChange={(e) => setNewSlotZone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-maritime-steel bg-maritime-cloud font-medium"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 >
                   <option value="Zone A (Dry Cargo)">Zone A (Dry Cargo)</option>
                   <option value="Zone B (Reefer Cold-chain)">Zone B (Reefer Cold-chain)</option>
@@ -608,18 +614,18 @@ export default function YardManagement() {
                 </select>
               </div>
 
-              <div className="pt-3 flex justify-end space-x-2">
+              <div className="pt-3 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setNewSlotModal(false)}
-                  className="px-3.5 py-2 rounded-lg border border-maritime-steel hover:bg-maritime-cloud text-slate-600 font-semibold"
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-maritime-sky text-white font-semibold hover:bg-opacity-90 disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white font-medium disabled:opacity-50"
                 >
                   {saving ? 'Creating...' : 'Create Slot'}
                 </button>

@@ -12,9 +12,24 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // Verify token on mount if exists
+  const logout = () => {
+    setToken(null);
+    setUser(null);
+    localStorage.removeItem('smartport_token');
+    localStorage.removeItem('smartport_user');
+  };
+
+  // Verify token on mount and listen for 401 expiration events
   useEffect(() => {
-    if (token && !user) {
+    const handleAuthExpired = () => {
+      logout();
+    };
+    window.addEventListener('smartport:auth-expired', handleAuthExpired);
+    return () => window.removeEventListener('smartport:auth-expired', handleAuthExpired);
+  }, []);
+
+  useEffect(() => {
+    if (token) {
       api.get('/api/auth/me')
         .then((res) => {
           setUser(res.data);
@@ -45,13 +60,6 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
-
-  const logout = () => {
-    setToken(null);
-    setUser(null);
-    localStorage.removeItem('smartport_token');
-    localStorage.removeItem('smartport_user');
   };
 
   const hasRole = (roleName) => {

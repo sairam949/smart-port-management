@@ -129,6 +129,7 @@ def update_container_status(
     db.add(history_entry)
     db.commit()
     db.refresh(container)
+    container.vessel_name = container.vessel.vessel_name if container.vessel else "Unassigned / Shore-side"
     return container
 
 def get_container_history(db: Session, container_id: str) -> List[dict]:

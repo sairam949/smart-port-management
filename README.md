@@ -32,10 +32,10 @@ docker compose up --build
 ```
 
 ### Services Access:
-- **Frontend Dashboard**: [http://localhost:5173](http://localhost:5173)
-- **FastAPI Backend**: [http://localhost:8000](http://localhost:8000)
-- **Interactive OpenAPI Docs (Swagger)**: [http://localhost:8000/docs](http://localhost:8000/docs)
-- **PostgreSQL Database**: `localhost:5432` (Database: `smart_port_db`, User: `postgres`)
+- **Frontend Dashboard**: [http://localhost:5174](http://localhost:5174)
+- **FastAPI Backend**: [http://localhost:8001](http://localhost:8001)
+- **Interactive OpenAPI Docs (Swagger)**: [http://localhost:8001/docs](http://localhost:8001/docs)
+- **PostgreSQL Database**: `localhost:5434` (Database: `smart_port_db`, User: `postgres`)
 
 ---
 
