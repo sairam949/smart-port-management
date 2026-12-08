@@ -12,7 +12,8 @@ class Truck(Base):
     __tablename__ = "trucks"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    truck_number = Column(String(50), unique=True, nullable=False, index=True) # License plate
+    owner_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    truck_number = Column(String(50), nullable=False, index=True) # License plate
     driver_name = Column(String(100), nullable=False)
     company_name = Column(String(100), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

@@ -21,6 +21,7 @@ from app.services.yard_service import (
     get_yard_summary
 )
 from app.api.deps import require_roles, get_current_user
+from app.services.user_service import get_workspace_owner_id
 
 # Yard operations accessible to Yard Operators, Operations Managers, and Admins
 router = APIRouter(
@@ -32,19 +33,22 @@ router = APIRouter(
 @router.get("/slots", response_model=List[YardSlotResponse])
 def get_slots(
     zone: Optional[str] = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     List yard storage slots with live occupancy and active container details (BRD 5.4).
     """
-    return list_yard_slots(db, zone=zone)
+    owner_id = get_workspace_owner_id(db, current_user)
+    return list_yard_slots(db, zone=zone, owner_id=owner_id)
 
 @router.get("/summary", response_model=YardSummary)
-def get_occupancy_summary(db: Session = Depends(get_db)):
+def get_occupancy_summary(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """
     Retrieve aggregated yard occupancy and zone utilization metrics.
     """
-    return get_yard_summary(db)
+    owner_id = get_workspace_owner_id(db, current_user)
+    return get_yard_summary(db, owner_id=owner_id)
 
 @router.post("/slots", response_model=YardSlotResponse, status_code=status.HTTP_201_CREATED)
 def register_yard_slot(
@@ -55,7 +59,8 @@ def register_yard_slot(
     """
     Define a new storage slot within the container yard.
     """
-    slot = create_yard_slot(db, slot_in=slot_in)
+    owner_id = get_workspace_owner_id(db, current_user)
+    slot = create_yard_slot(db, slot_in=slot_in, owner_id=owner_id)
     return {
         "id": slot.id,
         "slot_code": slot.slot_code,

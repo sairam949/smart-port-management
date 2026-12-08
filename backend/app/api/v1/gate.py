@@ -21,6 +21,7 @@ from app.services.gate_service import (
     list_gate_transactions
 )
 from app.api.deps import require_roles, get_current_user
+from app.services.user_service import get_workspace_owner_id
 
 # Gate operations accessible to Gate Operators, Operations Managers, and Admins
 router = APIRouter(
@@ -33,19 +34,23 @@ router = APIRouter(
 def get_transactions(
     active_only: bool = False,
     limit: int = 50,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     List truck movements through port gates (active inside vs departed).
     """
-    return list_gate_transactions(db, active_only=active_only, limit=limit)
+    owner_id = get_workspace_owner_id(db, current_user)
+    return list_gate_transactions(db, active_only=active_only, limit=limit, owner_id=owner_id)
 
 @router.get("/trucks", response_model=List[TruckResponse])
-def get_trucks(db: Session = Depends(get_db)):
+def get_trucks(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """
     List registered freight trucks authorized for port access.
     """
-    return db.query(Truck).order_by(Truck.created_at.desc()).limit(100).all()
+    owner_id = get_workspace_owner_id(db, current_user)
+    owner_filter = Truck.owner_id.is_(None) if owner_id is None else Truck.owner_id == owner_id
+    return db.query(Truck).filter(owner_filter).order_by(Truck.created_at.desc()).limit(100).all()
 
 @router.post("/in", response_model=GateTransactionResponse, status_code=status.HTTP_201_CREATED)
 def record_gate_in(
@@ -56,7 +61,8 @@ def record_gate_in(
     """
     Record truck arrival and gate-in pass (BRD 5.5).
     """
-    tx = process_gate_in(db, req=req, user_id=current_user.id)
+    owner_id = get_workspace_owner_id(db, current_user)
+    tx = process_gate_in(db, req=req, user_id=current_user.id, owner_id=owner_id)
     return {
         "id": tx.id,
         "truck_id": tx.truck_id,
@@ -75,12 +81,14 @@ def record_gate_in(
 @router.get("/validate-pickup/{container_number}", response_model=PickupValidationResponse)
 def check_pickup_eligibility(
     container_number: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Verify container release eligibility before dispatch (BRD 5.5, enforces Business Rules 5 & 6).
     """
-    return validate_pickup_eligibility(db, container_number=container_number)
+    owner_id = get_workspace_owner_id(db, current_user)
+    return validate_pickup_eligibility(db, container_number=container_number, owner_id=owner_id)
 
 @router.post("/out", response_model=GateTransactionResponse)
 def record_gate_out(
@@ -94,7 +102,8 @@ def record_gate_out(
     - Business Rule 10: Must have an open Gate-In record.
     - Business Rule 5 & 6: Released only if marked 'Ready for Pickup'.
     """
-    tx = process_gate_out(db, req=req, user_id=current_user.id)
+    owner_id = get_workspace_owner_id(db, current_user)
+    tx = process_gate_out(db, req=req, user_id=current_user.id, owner_id=owner_id)
     dwell_min = int((tx.gate_out_at - tx.gate_in_at).total_seconds() / 60) if tx.gate_out_at and tx.gate_in_at else None
     return {
         "id": tx.id,

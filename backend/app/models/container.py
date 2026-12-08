@@ -14,7 +14,8 @@ class Container(Base):
     __tablename__ = "containers"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    container_number = Column(String(50), unique=True, nullable=False, index=True)
+    owner_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    container_number = Column(String(50), nullable=False, index=True)
     # Foreign key to vessel. On delete vessel, preserve container by setting vessel_id to NULL (Rule 7)
     vessel_id = Column(String(36), ForeignKey("vessels.id", ondelete="SET NULL"), nullable=True, index=True)
     # Operational Status: INBOUND, DISCHARGED, IN_YARD, READY_FOR_PICKUP, DEPARTED

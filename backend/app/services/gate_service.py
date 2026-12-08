@@ -10,11 +10,20 @@ from app.models.user import User
 from app.schemas.gate import GateInRequest, GateOutRequest, PickupValidationResponse
 from app.services.yard_service import release_container_slot, get_active_allocation_by_container
 
-def get_or_create_truck(db: Session, truck_number: str, driver_name: str, company_name: Optional[str] = None) -> Truck:
+def _truck_owner_filter(owner_id: Optional[str]):
+    return Truck.owner_id.is_(None) if owner_id is None else Truck.owner_id == owner_id
+
+
+def _cont_owner_filter(owner_id: Optional[str]):
+    return Container.owner_id.is_(None) if owner_id is None else Container.owner_id == owner_id
+
+
+def get_or_create_truck(db: Session, truck_number: str, driver_name: str, company_name: Optional[str] = None, owner_id: Optional[str] = None) -> Truck:
     clean_number = truck_number.upper().strip()
-    truck = db.query(Truck).filter(Truck.truck_number == clean_number).first()
+    truck = db.query(Truck).filter(Truck.truck_number == clean_number, _truck_owner_filter(owner_id)).first()
     if not truck:
         truck = Truck(
+            owner_id=owner_id,
             truck_number=clean_number,
             driver_name=driver_name.strip(),
             company_name=company_name.strip() if company_name else None,
@@ -31,11 +40,11 @@ def get_or_create_truck(db: Session, truck_number: str, driver_name: str, compan
             db.commit()
     return truck
 
-def process_gate_in(db: Session, req: GateInRequest, user_id: Optional[str] = None) -> GateTransaction:
+def process_gate_in(db: Session, req: GateInRequest, user_id: Optional[str] = None, owner_id: Optional[str] = None) -> GateTransaction:
     """
     Records authorized truck entry into port premises (BRD 5.5).
     """
-    truck = get_or_create_truck(db, req.truck_number, req.driver_name, req.company_name)
+    truck = get_or_create_truck(db, req.truck_number, req.driver_name, req.company_name, owner_id=owner_id)
 
     # Check if this truck already has an open gate-in record
     existing_open = (
@@ -56,7 +65,7 @@ def process_gate_in(db: Session, req: GateInRequest, user_id: Optional[str] = No
     container_id = None
     if req.container_number:
         clean_cont = req.container_number.upper().strip()
-        cont = db.query(Container).filter(Container.container_number == clean_cont).first()
+        cont = db.query(Container).filter(Container.container_number == clean_cont, _cont_owner_filter(owner_id)).first()
         if not cont:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Container '{clean_cont}' not found.")
         container_id = cont.id
@@ -75,14 +84,14 @@ def process_gate_in(db: Session, req: GateInRequest, user_id: Optional[str] = No
     db.refresh(transaction)
     return transaction
 
-def validate_pickup_eligibility(db: Session, container_number: str) -> PickupValidationResponse:
+def validate_pickup_eligibility(db: Session, container_number: str, owner_id: Optional[str] = None) -> PickupValidationResponse:
     """
     Enforces Business Rule 5 & 6:
     - Rule 5: A container cannot be released without gate approval.
     - Rule 6: Gate-out is allowed ONLY for containers marked "Ready for Pickup".
     """
     clean_num = container_number.upper().strip()
-    container = db.query(Container).filter(Container.container_number == clean_num).first()
+    container = db.query(Container).filter(Container.container_number == clean_num, _cont_owner_filter(owner_id)).first()
     if not container:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Container '{clean_num}' not found.")
 
@@ -111,7 +120,7 @@ def validate_pickup_eligibility(db: Session, container_number: str) -> PickupVal
             yard_location=slot_code,
         )
 
-def process_gate_out(db: Session, req: GateOutRequest, user_id: Optional[str] = None) -> GateTransaction:
+def process_gate_out(db: Session, req: GateOutRequest, user_id: Optional[str] = None, owner_id: Optional[str] = None) -> GateTransaction:
     """
     Processes truck exit.
     Enforces:
@@ -121,16 +130,21 @@ def process_gate_out(db: Session, req: GateOutRequest, user_id: Optional[str] = 
     - Business Rule 9: Container status changes must be recorded with timestamp.
     """
     # 1. Locate open transaction
-    query = db.query(GateTransaction).options(
-        joinedload(GateTransaction.truck),
-        joinedload(GateTransaction.container)
-    ).filter(GateTransaction.gate_out_at.is_(None))
+    query = (
+        db.query(GateTransaction)
+        .join(GateTransaction.truck)
+        .options(
+            joinedload(GateTransaction.truck),
+            joinedload(GateTransaction.container)
+        )
+        .filter(GateTransaction.gate_out_at.is_(None), _truck_owner_filter(owner_id))
+    )
 
     if req.transaction_id:
         query = query.filter(GateTransaction.id == req.transaction_id)
     elif req.truck_number:
         clean_trk = req.truck_number.upper().strip()
-        truck = db.query(Truck).filter(Truck.truck_number == clean_trk).first()
+        truck = db.query(Truck).filter(Truck.truck_number == clean_trk, _truck_owner_filter(owner_id)).first()
         if not truck:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -154,7 +168,7 @@ def process_gate_out(db: Session, req: GateOutRequest, user_id: Optional[str] = 
     container_to_release = None
     if req.container_number:
         clean_c_num = req.container_number.upper().strip()
-        container_to_release = db.query(Container).filter(Container.container_number == clean_c_num).first()
+        container_to_release = db.query(Container).filter(Container.container_number == clean_c_num, _cont_owner_filter(owner_id)).first()
         if not container_to_release:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Container '{clean_c_num}' not found.")
         transaction.container_id = container_to_release.id
@@ -197,14 +211,16 @@ def process_gate_out(db: Session, req: GateOutRequest, user_id: Optional[str] = 
     db.refresh(transaction)
     return transaction
 
-def list_gate_transactions(db: Session, active_only: bool = False, limit: int = 50) -> List[dict]:
+def list_gate_transactions(db: Session, active_only: bool = False, limit: int = 50, owner_id: Optional[str] = None) -> List[dict]:
     query = (
         db.query(GateTransaction)
+        .join(GateTransaction.truck)
         .options(
             joinedload(GateTransaction.truck),
             joinedload(GateTransaction.container),
             joinedload(GateTransaction.operator),
         )
+        .filter(_truck_owner_filter(owner_id))
     )
     if active_only:
         query = query.filter(GateTransaction.gate_out_at.is_(None))

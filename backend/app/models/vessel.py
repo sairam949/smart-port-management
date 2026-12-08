@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, DateTime
+from sqlalchemy import Column, String, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -13,7 +13,8 @@ class Vessel(Base):
     __tablename__ = "vessels"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    vessel_code = Column(String(50), unique=True, nullable=False, index=True)
+    owner_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    vessel_code = Column(String(50), nullable=False, index=True)
     vessel_name = Column(String(100), nullable=False)
     # Status stages: SCHEDULED, ARRIVED, BERTHED, DEPARTED
     status = Column(String(50), default="SCHEDULED", nullable=False, index=True)

@@ -49,15 +49,20 @@ def _enrich_container_location(db: Session, container: Container) -> Container:
     return container
 
 
+def _container_owner_filter(owner_id: Optional[str]):
+    return Container.owner_id.is_(None) if owner_id is None else Container.owner_id == owner_id
+
+
 def list_containers(
     db: Session, 
     status_filter: Optional[str] = None, 
     vessel_id: Optional[str] = None,
     search: Optional[str] = None,
+    owner_id: Optional[str] = None,
     skip: int = 0,
     limit: int = 100
 ) -> List[Container]:
-    query = db.query(Container).options(joinedload(Container.vessel))
+    query = db.query(Container).options(joinedload(Container.vessel)).filter(_container_owner_filter(owner_id))
     if status_filter:
         query = query.filter(Container.status == status_filter.upper())
     if vessel_id:
@@ -71,23 +76,23 @@ def list_containers(
         _enrich_container_location(db, c)
     return containers
 
-def get_container_by_id(db: Session, container_id: str) -> Optional[Container]:
+def get_container_by_id(db: Session, container_id: str, owner_id: Optional[str] = None) -> Optional[Container]:
     container = (
         db.query(Container)
         .options(joinedload(Container.vessel))
-        .filter(Container.id == container_id)
+        .filter(Container.id == container_id, _container_owner_filter(owner_id))
         .first()
     )
     if container:
         _enrich_container_location(db, container)
     return container
 
-def get_container_by_number(db: Session, container_number: str) -> Optional[Container]:
-    return db.query(Container).filter(Container.container_number == container_number.upper()).first()
+def get_container_by_number(db: Session, container_number: str, owner_id: Optional[str] = None) -> Optional[Container]:
+    return db.query(Container).filter(Container.container_number == container_number.upper(), _container_owner_filter(owner_id)).first()
 
-def create_container(db: Session, container_in: ContainerCreate, user_id: Optional[str] = None) -> Container:
+def create_container(db: Session, container_in: ContainerCreate, user_id: Optional[str] = None, owner_id: Optional[str] = None) -> Container:
     # Business Rule 2: Every container must have a unique Container Number
-    existing = get_container_by_number(db, container_in.container_number)
+    existing = get_container_by_number(db, container_in.container_number, owner_id=owner_id)
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -97,6 +102,7 @@ def create_container(db: Session, container_in: ContainerCreate, user_id: Option
     initial_status = container_in.status.upper() if container_in.status else "INBOUND"
 
     container = Container(
+        owner_id=owner_id,
         container_number=container_in.container_number.upper().strip(),
         vessel_id=container_in.vessel_id,
         status=initial_status,
@@ -126,13 +132,14 @@ def update_container_status(
     db: Session, 
     container_id: str, 
     status_update: ContainerStatusUpdate, 
-    user_id: Optional[str] = None
+    user_id: Optional[str] = None,
+    owner_id: Optional[str] = None,
 ) -> Container:
     """
     Updates container status and enforces Business Rule 9:
     Automatically records the status transition into container_status_history with timestamp and operator.
     """
-    container = get_container_by_id(db, container_id)
+    container = get_container_by_id(db, container_id, owner_id=owner_id)
     if not container:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Container not found")
 
@@ -166,12 +173,12 @@ def update_container_status(
     return container
 
 
-def get_container_tracking(db: Session, container_id: Optional[str] = None, container_number: Optional[str] = None) -> dict:
+def get_container_tracking(db: Session, container_id: Optional[str] = None, container_number: Optional[str] = None, owner_id: Optional[str] = None) -> dict:
     """
     Aggregates full live tracking dossier for a container: current location, vessel,
     yard allocation history, gate transactions, and status audit history.
     """
-    query = db.query(Container).options(joinedload(Container.vessel))
+    query = db.query(Container).options(joinedload(Container.vessel)).filter(_container_owner_filter(owner_id))
     if container_id:
         container = query.filter(Container.id == container_id).first()
     elif container_number:

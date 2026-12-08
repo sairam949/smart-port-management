@@ -15,6 +15,34 @@ SYSTEM_ROLES = [
     {"role_name": "OPERATIONS_MANAGER", "description": "Operations Manager - Command dashboards & reports"},
 ]
 
+DEMO_USER_EMAILS = {
+    "admin@smartport.com",
+    "ops@smartport.com",
+    "yard@smartport.com",
+    "gate@smartport.com",
+    "manager@smartport.com",
+}
+
+
+def get_workspace_owner_id(db: Session, user: Optional[User]) -> Optional[str]:
+    """
+    Returns None for the predefined quick-login demo workspace, or the root Admin user ID
+    for any self-registered Admin and all operators/sub-admins created under them.
+    """
+    if not user:
+        return None
+    curr = user
+    visited = set()
+    while curr and curr.created_by and curr.created_by not in visited:
+        visited.add(curr.id)
+        parent = db.query(User).filter(User.id == curr.created_by).first()
+        if not parent:
+            break
+        curr = parent
+    if curr and curr.email in DEMO_USER_EMAILS:
+        return None
+    return curr.id if curr else None
+
 def get_user_by_email(db: Session, email: str) -> Optional[User]:
     return (
         db.query(User)

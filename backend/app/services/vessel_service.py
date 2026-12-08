@@ -7,8 +7,11 @@ from app.models.vessel import Vessel
 from app.models.container import Container
 from app.schemas.vessel import VesselCreate, VesselUpdate
 
-def list_vessels(db: Session, status_filter: Optional[str] = None, search: Optional[str] = None) -> List[Vessel]:
-    query = db.query(Vessel)
+def _owner_filter(owner_id: Optional[str]):
+    return Vessel.owner_id.is_(None) if owner_id is None else Vessel.owner_id == owner_id
+
+def list_vessels(db: Session, status_filter: Optional[str] = None, search: Optional[str] = None, owner_id: Optional[str] = None) -> List[Vessel]:
+    query = db.query(Vessel).filter(_owner_filter(owner_id))
     if status_filter:
         query = query.filter(Vessel.status == status_filter.upper())
     if search:
@@ -23,18 +26,18 @@ def list_vessels(db: Session, status_filter: Optional[str] = None, search: Optio
         v.container_count = db.query(Container).filter(Container.vessel_id == v.id).count()
     return vessels
 
-def get_vessel_by_id(db: Session, vessel_id: str) -> Optional[Vessel]:
-    vessel = db.query(Vessel).filter(Vessel.id == vessel_id).first()
+def get_vessel_by_id(db: Session, vessel_id: str, owner_id: Optional[str] = None) -> Optional[Vessel]:
+    vessel = db.query(Vessel).filter(Vessel.id == vessel_id, _owner_filter(owner_id)).first()
     if vessel:
         vessel.container_count = db.query(Container).filter(Container.vessel_id == vessel.id).count()
     return vessel
 
-def get_vessel_by_code(db: Session, vessel_code: str) -> Optional[Vessel]:
-    return db.query(Vessel).filter(Vessel.vessel_code == vessel_code.upper()).first()
+def get_vessel_by_code(db: Session, vessel_code: str, owner_id: Optional[str] = None) -> Optional[Vessel]:
+    return db.query(Vessel).filter(Vessel.vessel_code == vessel_code.upper(), _owner_filter(owner_id)).first()
 
-def create_vessel(db: Session, vessel_in: VesselCreate) -> Vessel:
+def create_vessel(db: Session, vessel_in: VesselCreate, owner_id: Optional[str] = None) -> Vessel:
     # Business Rule 1: Every vessel must have a unique Vessel ID / Code
-    existing = get_vessel_by_code(db, vessel_in.vessel_code)
+    existing = get_vessel_by_code(db, vessel_in.vessel_code, owner_id=owner_id)
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -42,6 +45,7 @@ def create_vessel(db: Session, vessel_in: VesselCreate) -> Vessel:
         )
 
     vessel = Vessel(
+        owner_id=owner_id,
         vessel_code=vessel_in.vessel_code.upper().strip(),
         vessel_name=vessel_in.vessel_name.strip(),
         status=vessel_in.status.upper() if vessel_in.status else "SCHEDULED",
@@ -55,8 +59,8 @@ def create_vessel(db: Session, vessel_in: VesselCreate) -> Vessel:
     vessel.container_count = 0
     return vessel
 
-def update_vessel(db: Session, vessel_id: str, vessel_update: VesselUpdate) -> Vessel:
-    vessel = get_vessel_by_id(db, vessel_id)
+def update_vessel(db: Session, vessel_id: str, vessel_update: VesselUpdate, owner_id: Optional[str] = None) -> Vessel:
+    vessel = get_vessel_by_id(db, vessel_id, owner_id=owner_id)
     if not vessel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vessel not found")
 
@@ -73,12 +77,12 @@ def update_vessel(db: Session, vessel_id: str, vessel_update: VesselUpdate) -> V
     vessel.container_count = db.query(Container).filter(Container.vessel_id == vessel.id).count()
     return vessel
 
-def delete_vessel(db: Session, vessel_id: str) -> dict:
+def delete_vessel(db: Session, vessel_id: str, owner_id: Optional[str] = None) -> dict:
     """
     Business Rule 7: Deleted vessel records should NOT remove associated container records.
     We dissociate containers by setting their vessel_id to None before deleting the vessel.
     """
-    vessel = get_vessel_by_id(db, vessel_id)
+    vessel = get_vessel_by_id(db, vessel_id, owner_id=owner_id)
     if not vessel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vessel not found")
 

@@ -74,17 +74,27 @@ def score_slot_for_container(slot: YardSlot, container: Container, current_occup
         "all_reasons": reasons,
     }
 
-def recommend_optimal_slots(db: Session, container_id: str, top_k: int = 3) -> List[Dict[str, Any]]:
+def recommend_optimal_slots(db: Session, container_id: str, top_k: int = 3, owner_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """
     Evaluates all vacant yard slots and returns the top K recommended candidates.
     """
-    container = db.query(Container).filter(Container.id == container_id).first()
+    c_filter = Container.owner_id.is_(None) if owner_id is None else Container.owner_id == owner_id
+    s_filter = YardSlot.owner_id.is_(None) if owner_id is None else YardSlot.owner_id == owner_id
+    container = db.query(Container).filter(Container.id == container_id, c_filter).first()
     if not container:
         return []
 
     # Get all active vacant slots (released_at is not None or no allocation)
-    all_slots = db.query(YardSlot).filter(YardSlot.is_active.is_(True)).all()
-    active_allocs = db.query(ContainerAllocation).filter(ContainerAllocation.released_at.is_(None)).all()
+    all_slots = db.query(YardSlot).filter(YardSlot.is_active.is_(True), s_filter).all()
+    slot_ids = {s.id for s in all_slots}
+    active_allocs = (
+        db.query(ContainerAllocation)
+        .filter(
+            ContainerAllocation.released_at.is_(None),
+            ContainerAllocation.yard_slot_id.in_(slot_ids) if slot_ids else False,
+        )
+        .all()
+    )
     occupied_slot_ids = {a.yard_slot_id for a in active_allocs}
 
     vacant_slots = [s for s in all_slots if s.id not in occupied_slot_ids]

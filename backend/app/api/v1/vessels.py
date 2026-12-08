@@ -13,6 +13,7 @@ from app.services.vessel_service import (
     delete_vessel,
 )
 from app.api.deps import require_roles, get_current_user
+from app.services.user_service import get_workspace_owner_id
 
 # Vessel operations are accessible to Operations Officers, Operations Managers, and Admins
 router = APIRouter(
@@ -26,18 +27,21 @@ def get_vessels(
     status: Optional[str] = None,
     search: Optional[str] = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Search and list vessel schedules with current operational stages (BRD 5.2).
     """
-    return list_vessels(db, status_filter=status, search=search)
+    owner_id = get_workspace_owner_id(db, current_user)
+    return list_vessels(db, status_filter=status, search=search, owner_id=owner_id)
 
 @router.get("/{vessel_id}", response_model=VesselResponse)
-def get_vessel(vessel_id: str, db: Session = Depends(get_db)):
+def get_vessel(vessel_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """
     Retrieve vessel details by unique ID.
     """
-    return get_vessel_by_id(db, vessel_id=vessel_id)
+    owner_id = get_workspace_owner_id(db, current_user)
+    return get_vessel_by_id(db, vessel_id=vessel_id, owner_id=owner_id)
 
 @router.post("", response_model=VesselResponse, status_code=status.HTTP_201_CREATED)
 def register_new_vessel(
@@ -48,7 +52,8 @@ def register_new_vessel(
     """
     Register new vessel schedule (BRD 5.2, enforces Business Rule 1: unique Vessel Code).
     """
-    return create_vessel(db, vessel_in=vessel_in)
+    owner_id = get_workspace_owner_id(db, current_user)
+    return create_vessel(db, vessel_in=vessel_in, owner_id=owner_id)
 
 @router.patch("/{vessel_id}", response_model=VesselResponse)
 def modify_vessel_status(
@@ -60,7 +65,8 @@ def modify_vessel_status(
     """
     Update vessel status (SCHEDULED -> ARRIVED -> BERTHED -> DEPARTED).
     """
-    return update_vessel(db, vessel_id=vessel_id, vessel_update=vessel_update)
+    owner_id = get_workspace_owner_id(db, current_user)
+    return update_vessel(db, vessel_id=vessel_id, vessel_update=vessel_update, owner_id=owner_id)
 
 @router.delete("/{vessel_id}", status_code=status.HTTP_200_OK)
 def remove_vessel(
@@ -71,4 +77,5 @@ def remove_vessel(
     """
     Delete vessel record while strictly keeping all associated containers (Business Rule 7).
     """
-    return delete_vessel(db, vessel_id=vessel_id)
+    owner_id = get_workspace_owner_id(db, current_user)
+    return delete_vessel(db, vessel_id=vessel_id, owner_id=owner_id)

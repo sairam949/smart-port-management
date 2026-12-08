@@ -29,6 +29,15 @@ async def lifespan(app: FastAPI):
                 conn.execute(text("ALTER TABLE yard_slots ALTER COLUMN yard_zone TYPE VARCHAR(60);"))
                 conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL;"))
                 conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_id VARCHAR(50);"))
+                conn.execute(text("ALTER TABLE vessels ADD COLUMN IF NOT EXISTS owner_id VARCHAR(36) REFERENCES users(id) ON DELETE CASCADE;"))
+                conn.execute(text("ALTER TABLE containers ADD COLUMN IF NOT EXISTS owner_id VARCHAR(36) REFERENCES users(id) ON DELETE CASCADE;"))
+                conn.execute(text("ALTER TABLE yard_slots ADD COLUMN IF NOT EXISTS owner_id VARCHAR(36) REFERENCES users(id) ON DELETE CASCADE;"))
+                conn.execute(text("ALTER TABLE trucks ADD COLUMN IF NOT EXISTS owner_id VARCHAR(36) REFERENCES users(id) ON DELETE CASCADE;"))
+                # Convert global unique indexes to non-unique indexes so each admin workspace is independent
+                conn.execute(text("DROP INDEX IF EXISTS ix_vessels_vessel_code; CREATE INDEX IF NOT EXISTS ix_vessels_vessel_code ON vessels (vessel_code);"))
+                conn.execute(text("DROP INDEX IF EXISTS ix_containers_container_number; CREATE INDEX IF NOT EXISTS ix_containers_container_number ON containers (container_number);"))
+                conn.execute(text("DROP INDEX IF EXISTS ix_yard_slots_slot_code; CREATE INDEX IF NOT EXISTS ix_yard_slots_slot_code ON yard_slots (slot_code);"))
+                conn.execute(text("DROP INDEX IF EXISTS ix_trucks_truck_number; CREATE INDEX IF NOT EXISTS ix_trucks_truck_number ON trucks (truck_number);"))
         # Seed default roles and demo persona accounts
         db = SessionLocal()
         try:

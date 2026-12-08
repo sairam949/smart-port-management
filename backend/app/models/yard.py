@@ -13,7 +13,8 @@ class YardSlot(Base):
     __tablename__ = "yard_slots"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    slot_code = Column(String(50), unique=True, nullable=False, index=True) # e.g. "ZONE-A-R01-T01"
+    owner_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    slot_code = Column(String(50), nullable=False, index=True) # e.g. "ZONE-A-R01-T01"
     yard_zone = Column(String(60), nullable=False, index=True) # e.g. "Zone A (Dry Cargo)"
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

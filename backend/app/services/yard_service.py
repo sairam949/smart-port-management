@@ -36,8 +36,12 @@ def get_active_allocation_by_container(db: Session, container_id: str) -> Option
         .first()
     )
 
-def list_yard_slots(db: Session, zone: Optional[str] = None) -> List[dict]:
-    query = db.query(YardSlot)
+def _yard_owner_filter(owner_id: Optional[str]):
+    return YardSlot.owner_id.is_(None) if owner_id is None else YardSlot.owner_id == owner_id
+
+
+def list_yard_slots(db: Session, zone: Optional[str] = None, owner_id: Optional[str] = None) -> List[dict]:
+    query = db.query(YardSlot).filter(_yard_owner_filter(owner_id))
     if zone:
         query = query.filter(YardSlot.yard_zone == zone)
     slots = query.order_by(YardSlot.slot_code.asc()).all()
@@ -64,8 +68,8 @@ def list_yard_slots(db: Session, zone: Optional[str] = None) -> List[dict]:
         result.append(slot_data)
     return result
 
-def create_yard_slot(db: Session, slot_in: YardSlotCreate) -> YardSlot:
-    existing = db.query(YardSlot).filter(YardSlot.slot_code == slot_in.slot_code.upper()).first()
+def create_yard_slot(db: Session, slot_in: YardSlotCreate, owner_id: Optional[str] = None) -> YardSlot:
+    existing = db.query(YardSlot).filter(YardSlot.slot_code == slot_in.slot_code.upper(), _yard_owner_filter(owner_id)).first()
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -73,6 +77,7 @@ def create_yard_slot(db: Session, slot_in: YardSlotCreate) -> YardSlot:
         )
 
     slot = YardSlot(
+        owner_id=owner_id,
         slot_code=slot_in.slot_code.upper().strip(),
         yard_zone=slot_in.yard_zone.strip(),
         is_active=slot_in.is_active,
@@ -237,12 +242,20 @@ def release_container_slot(db: Session, container_id: str) -> bool:
         return True
     return False
 
-def get_yard_summary(db: Session) -> YardSummary:
-    slots = db.query(YardSlot).filter(YardSlot.is_active.is_(True)).all()
+def get_yard_summary(db: Session, owner_id: Optional[str] = None) -> YardSummary:
+    slots = db.query(YardSlot).filter(YardSlot.is_active.is_(True), _yard_owner_filter(owner_id)).all()
     total_slots = len(slots)
+    slot_ids = {s.id for s in slots}
     
-    # Active allocations
-    active_allocs = db.query(ContainerAllocation).filter(ContainerAllocation.released_at.is_(None)).all()
+    # Active allocations scoped to this workspace's slots
+    active_allocs = (
+        db.query(ContainerAllocation)
+        .filter(
+            ContainerAllocation.released_at.is_(None),
+            ContainerAllocation.yard_slot_id.in_(slot_ids) if slot_ids else False,
+        )
+        .all()
+    )
     occupied_slot_ids = {a.yard_slot_id for a in active_allocs}
 
     total_occupied = len(occupied_slot_ids)

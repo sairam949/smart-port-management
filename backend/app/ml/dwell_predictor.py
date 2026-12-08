@@ -1,25 +1,30 @@
 from typing import Dict, Any, Optional
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
-from app.models.gate import GateTransaction
-from app.models.yard import ContainerAllocation
+from app.models.gate import GateTransaction, Truck
+from app.models.yard import ContainerAllocation, YardSlot
 
-def predict_dwell_and_turnaround(db: Session, container_type: Optional[str] = "40FT_DRY", weight_tons: Optional[float] = 18.0) -> Dict[str, Any]:
+def predict_dwell_and_turnaround(db: Session, container_type: Optional[str] = "40FT_DRY", weight_tons: Optional[float] = 18.0, owner_id: Optional[str] = None) -> Dict[str, Any]:
     """
     Turnaround & Dwell Estimation Model:
     Calculates estimated gate throughput and yard dwell time based on terminal load.
     """
+    t_filter = Truck.owner_id.is_(None) if owner_id is None else Truck.owner_id == owner_id
+    s_filter = YardSlot.owner_id.is_(None) if owner_id is None else YardSlot.owner_id == owner_id
+
     # 1. Count active vehicles inside port
     active_trucks = (
         db.query(GateTransaction)
-        .filter(GateTransaction.gate_out_at.is_(None))
+        .join(GateTransaction.truck)
+        .filter(GateTransaction.gate_out_at.is_(None), t_filter)
         .count()
     )
 
     # 2. Count active containers in yard
     yard_units = (
         db.query(ContainerAllocation)
-        .filter(ContainerAllocation.released_at.is_(None))
+        .join(ContainerAllocation.yard_slot)
+        .filter(ContainerAllocation.released_at.is_(None), s_filter)
         .count()
     )
 
