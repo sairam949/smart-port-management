@@ -5,6 +5,7 @@ import {
   RefreshCw,
   LogOut,
   LogIn,
+  Search,
 } from 'lucide-react';
 import api from '../api/client';
 import { API_ENDPOINTS } from '../api/endpoints';
@@ -21,8 +22,11 @@ export default function GateOperations() {
   const toast = useToast();
   const [transactions, setTransactions] = useState([]);
   const [trucks, setTrucks] = useState([]);
+  const [readyContainers, setReadyContainers] = useState([]);
   const [dwellInfo, setDwellInfo] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [logSearch, setLogSearch] = useState('');
+  const [logFilter, setLogFilter] = useState('all');
 
   const [inTruckNum, setInTruckNum] = useState('');
   const [inDriverName, setInDriverName] = useState('');
@@ -33,7 +37,10 @@ export default function GateOperations() {
   const [inFieldErrors, setInFieldErrors] = useState({});
 
   const [selectedTxId, setSelectedTxId] = useState('');
-  const [outContainerNum, setOutContainerNum] = useState('');
+  const [outContainerNum, setOutContainerNum] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('container') || '';
+  });
   const [validationResult, setValidationResult] = useState(null);
   const [validating, setValidating] = useState(false);
   const [outSubmitting, setOutSubmitting] = useState(false);
@@ -43,14 +50,18 @@ export default function GateOperations() {
   const fetchGateData = async () => {
     setLoading(true);
     try {
-      const [txRes, trucksRes, dwellRes] = await Promise.all([
+      const [txRes, trucksRes, dwellRes, readyRes] = await Promise.all([
         api.get(API_ENDPOINTS.GATE.TRANSACTIONS, { params: { limit: 50 } }),
         api.get(API_ENDPOINTS.GATE.TRUCKS).catch(() => ({ data: [] })),
         api.get(API_ENDPOINTS.MODELS.DWELL_PREDICTION).catch(() => ({ data: null })),
+        api
+          .get(API_ENDPOINTS.CONTAINERS.LIST, { params: { status: 'READY_FOR_PICKUP' } })
+          .catch(() => ({ data: [] })),
       ]);
       setTransactions(txRes.data);
       setTrucks(trucksRes.data || []);
       setDwellInfo(dwellRes.data || null);
+      setReadyContainers(readyRes.data || []);
     } catch (err) {
       toast.error('Failed to load gate transactions');
     } finally {
@@ -60,16 +71,50 @@ export default function GateOperations() {
 
   useEffect(() => {
     fetchGateData();
+    const params = new URLSearchParams(window.location.search);
+    const prefillContainer = params.get('container');
+    if (prefillContainer) {
+      triggerValidation(prefillContainer);
+    }
   }, []);
 
   const activeInside = transactions.filter((t) => !t.is_completed);
+
+  const filteredTransactions = transactions.filter((tx) => {
+    if (logFilter === 'active' && tx.is_completed) return false;
+    if (logFilter === 'departed' && !tx.is_completed) return false;
+    if (logSearch.trim()) {
+      const q = logSearch.trim().toLowerCase();
+      const hit =
+        tx.truck_number?.toLowerCase().includes(q) ||
+        tx.driver_name?.toLowerCase().includes(q) ||
+        tx.container_number?.toLowerCase().includes(q);
+      if (!hit) return false;
+    }
+    return true;
+  });
+
+  const handleTruckPlateChange = (val) => {
+    setInTruckNum(val);
+    if (inFieldErrors.inTruckNum) setInFieldErrors((p) => ({ ...p, inTruckNum: null }));
+    const matched = trucks.find((t) => t.truck_number.toUpperCase() === val.trim().toUpperCase());
+    if (matched) {
+      setInDriverName(matched.driver_name || '');
+      setInCompany(matched.company_name || '');
+      setInFieldErrors((p) => ({ ...p, inDriverName: null, inCompany: null }));
+    }
+  };
 
   const handleGateIn = async (e) => {
     e.preventDefault();
     const errs = {
       inTruckNum: validateCode(inTruckNum, 'Truck plate number', 3),
       inDriverName: validatePersonName(inDriverName, 'Driver name'),
-      inCompany: validateTextLength(inCompany, { label: 'Carrier company', required: false, max: 100 }),
+      inCompany: validateTextLength(inCompany, {
+        label: 'Carrier company',
+        required: false,
+        max: 100,
+      }),
       inContainerNum: validateOptionalCode(inContainerNum, 'Container number', 4),
     };
     if (errs.inTruckNum || errs.inDriverName || errs.inCompany || errs.inContainerNum) {
@@ -107,7 +152,7 @@ export default function GateOperations() {
     if (tx && tx.container_number && tx.container_number !== 'Bobtail / Empty Entry') {
       setOutContainerNum(tx.container_number);
       await triggerValidation(tx.container_number);
-    } else {
+    } else if (!outContainerNum) {
       setOutContainerNum('');
     }
   };
@@ -154,6 +199,9 @@ export default function GateOperations() {
       setSelectedTxId('');
       setOutContainerNum('');
       setValidationResult(null);
+      if (window.location.search) {
+        window.history.replaceState({}, '', '/gate');
+      }
       fetchGateData();
     } catch (err) {
       setOutError(extractApiError(err, 'Gate-Out processing failed'));
@@ -164,6 +212,22 @@ export default function GateOperations() {
 
   return (
     <div className="space-y-5">
+      {/* Datalists for quick operator entry */}
+      <datalist id="registered-trucks-list">
+        {trucks.map((t) => (
+          <option key={t.id} value={t.truck_number}>
+            {t.driver_name} {t.company_name ? `(${t.company_name})` : ''}
+          </option>
+        ))}
+      </datalist>
+      <datalist id="ready-containers-list">
+        {readyContainers.map((c) => (
+          <option key={c.id} value={c.container_number}>
+            {c.container_type} · {c.cargo_description || 'Cleared'}
+          </option>
+        ))}
+      </datalist>
+
       {/* KPI Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1">
@@ -180,7 +244,9 @@ export default function GateOperations() {
             </span>
           </div>
           <div className="bg-white px-4 py-3 rounded-xl border border-slate-200">
-            <span className="text-[11px] text-slate-500 font-medium block">Completed Gate-Outs</span>
+            <span className="text-[11px] text-slate-500 font-medium block">
+              Completed Gate-Outs
+            </span>
             <span className="text-xl font-semibold text-emerald-600 tabular-nums">
               {transactions.filter((t) => t.is_completed).length}
             </span>
@@ -207,14 +273,19 @@ export default function GateOperations() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Gate-In */}
         <div className="bg-white rounded-xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 mb-4">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <LogIn className="w-4 h-4" />
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <LogIn className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Gate-In Entry</h3>
+                <p className="text-xs text-slate-500">Register arriving carrier trucks</p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">Gate-In Entry</h3>
-              <p className="text-xs text-slate-500">Register arriving carrier trucks</p>
-            </div>
+            <span className="text-[11px] text-slate-400 tabular-nums">
+              {trucks.length} known trucks
+            </span>
           </div>
 
           {inError && (
@@ -230,15 +301,15 @@ export default function GateOperations() {
               </label>
               <input
                 type="text"
+                list="registered-trucks-list"
                 maxLength={50}
                 value={inTruckNum}
-                onChange={(e) => {
-                  setInTruckNum(e.target.value);
-                  if (inFieldErrors.inTruckNum) setInFieldErrors((p) => ({ ...p, inTruckNum: null }));
-                }}
-                placeholder="e.g. TRK-5520-NJ"
+                onChange={(e) => handleTruckPlateChange(e.target.value)}
+                placeholder="Type or select e.g. TRK-5520-NJ"
                 className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
-                  inFieldErrors.inTruckNum ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  inFieldErrors.inTruckNum
+                    ? 'border-red-400 focus:ring-red-200'
+                    : 'border-slate-300 focus:ring-maritime-sky/30'
                 }`}
               />
               {inFieldErrors.inTruckNum && (
@@ -255,11 +326,14 @@ export default function GateOperations() {
                   value={inDriverName}
                   onChange={(e) => {
                     setInDriverName(e.target.value);
-                    if (inFieldErrors.inDriverName) setInFieldErrors((p) => ({ ...p, inDriverName: null }));
+                    if (inFieldErrors.inDriverName)
+                      setInFieldErrors((p) => ({ ...p, inDriverName: null }));
                   }}
                   placeholder="e.g. Samuel Green"
                   className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
-                    inFieldErrors.inDriverName ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                    inFieldErrors.inDriverName
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-slate-300 focus:ring-maritime-sky/30'
                   }`}
                 />
                 {inFieldErrors.inDriverName && (
@@ -274,11 +348,14 @@ export default function GateOperations() {
                   value={inCompany}
                   onChange={(e) => {
                     setInCompany(e.target.value);
-                    if (inFieldErrors.inCompany) setInFieldErrors((p) => ({ ...p, inCompany: null }));
+                    if (inFieldErrors.inCompany)
+                      setInFieldErrors((p) => ({ ...p, inCompany: null }));
                   }}
                   placeholder="e.g. Apex Intermodal"
                   className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
-                    inFieldErrors.inCompany ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                    inFieldErrors.inCompany
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-slate-300 focus:ring-maritime-sky/30'
                   }`}
                 />
                 {inFieldErrors.inCompany && (
@@ -293,15 +370,19 @@ export default function GateOperations() {
               </label>
               <input
                 type="text"
+                list="ready-containers-list"
                 maxLength={50}
                 value={inContainerNum}
                 onChange={(e) => {
                   setInContainerNum(e.target.value);
-                  if (inFieldErrors.inContainerNum) setInFieldErrors((p) => ({ ...p, inContainerNum: null }));
+                  if (inFieldErrors.inContainerNum)
+                    setInFieldErrors((p) => ({ ...p, inContainerNum: null }));
                 }}
                 placeholder="e.g. MSCU-9021841"
                 className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
-                  inFieldErrors.inContainerNum ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  inFieldErrors.inContainerNum
+                    ? 'border-red-400 focus:ring-red-200'
+                    : 'border-slate-300 focus:ring-maritime-sky/30'
                 }`}
               />
               {inFieldErrors.inContainerNum && (
@@ -312,7 +393,7 @@ export default function GateOperations() {
             <button
               type="submit"
               disabled={inSubmitting}
-              className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full py-2.5 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <LogIn className="w-4 h-4" />
               <span>{inSubmitting ? 'Recording...' : 'Record Gate-In'}</span>
@@ -322,14 +403,19 @@ export default function GateOperations() {
 
         {/* Gate-Out */}
         <div className="bg-white rounded-xl border border-slate-200 p-5">
-          <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 mb-4">
-            <div className="w-8 h-8 rounded-lg bg-maritime-ice text-maritime-navy flex items-center justify-center">
-              <LogOut className="w-4 h-4" />
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <LogOut className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Gate-Out Clearance</h3>
+                <p className="text-xs text-slate-500">Verify cargo release and authorize exit</p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">Gate-Out Clearance</h3>
-              <p className="text-xs text-slate-500">Verify cargo release and authorize exit</p>
-            </div>
+            <span className="text-[11px] text-slate-400 tabular-nums">
+              {readyContainers.length} ready units
+            </span>
           </div>
 
           {outError && (
@@ -347,10 +433,13 @@ export default function GateOperations() {
                 value={selectedTxId}
                 onChange={(e) => {
                   handleSelectActiveTruck(e.target.value);
-                  if (outFieldErrors.selectedTxId) setOutFieldErrors((p) => ({ ...p, selectedTxId: null }));
+                  if (outFieldErrors.selectedTxId)
+                    setOutFieldErrors((p) => ({ ...p, selectedTxId: null }));
                 }}
                 className={`w-full px-3 py-2 rounded-lg border bg-white font-mono focus:outline-none focus:ring-2 ${
-                  outFieldErrors.selectedTxId ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  outFieldErrors.selectedTxId
+                    ? 'border-red-400 focus:ring-red-200'
+                    : 'border-slate-300 focus:ring-maritime-sky/30'
                 }`}
               >
                 <option value="">Select vehicle inside terminal...</option>
@@ -376,15 +465,19 @@ export default function GateOperations() {
               <div className="flex gap-2">
                 <input
                   type="text"
+                  list="ready-containers-list"
                   maxLength={50}
                   value={outContainerNum}
                   onChange={(e) => {
                     setOutContainerNum(e.target.value);
-                    if (outFieldErrors.outContainerNum) setOutFieldErrors((p) => ({ ...p, outContainerNum: null }));
+                    if (outFieldErrors.outContainerNum)
+                      setOutFieldErrors((p) => ({ ...p, outContainerNum: null }));
                   }}
                   placeholder="e.g. MSCU-9021841"
                   className={`flex-1 px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
-                    outFieldErrors.outContainerNum ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                    outFieldErrors.outContainerNum
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-slate-300 focus:ring-maritime-sky/30'
                   }`}
                 />
                 <button
@@ -403,10 +496,11 @@ export default function GateOperations() {
 
             {validationResult && (
               <div
-                className={`p-3 rounded-lg border text-xs ${validationResult.is_eligible
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-red-50 border-red-200 text-red-800'
-                  }`}
+                className={`p-3 rounded-lg border text-xs ${
+                  validationResult.is_eligible
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-red-50 border-red-200 text-red-800'
+                }`}
               >
                 <div className="flex items-center gap-1.5 font-semibold mb-1">
                   {validationResult.is_eligible ? (
@@ -436,7 +530,7 @@ export default function GateOperations() {
                 !selectedTxId ||
                 (validationResult && !validationResult.is_eligible)
               }
-              className="w-full py-2.5 px-4 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <LogOut className="w-4 h-4" />
               <span>{outSubmitting ? 'Processing...' : 'Authorize Gate-Out'}</span>
@@ -447,9 +541,32 @@ export default function GateOperations() {
 
       {/* Gate Log Table */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-900">Gate Movement Log</h3>
-          <span className="text-xs text-slate-500">Latest 50 transactions</span>
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">Gate Movement Log</h3>
+            <p className="text-xs text-slate-500">Latest 50 terminal gate transactions</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="relative w-48">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={logSearch}
+                onChange={(e) => setLogSearch(e.target.value)}
+                placeholder="Search truck or container..."
+                className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+              />
+            </div>
+            <select
+              value={logFilter}
+              onChange={(e) => setLogFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700"
+            >
+              <option value="all">All</option>
+              <option value="active">Inside Port</option>
+              <option value="departed">Departed</option>
+            </select>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -466,16 +583,16 @@ export default function GateOperations() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {transactions.length === 0 ? (
+              {filteredTransactions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400">
-                    No gate transactions recorded.
+                    No gate transactions match the current filter.
                   </td>
                 </tr>
               ) : (
-                transactions.map((tx) => (
+                filteredTransactions.map((tx) => (
                   <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3.5 px-4 font-mono font-semibold text-maritime-navy">
+                    <td className="py-3.5 px-4 font-mono font-semibold text-slate-900">
                       {tx.truck_number}
                     </td>
                     <td className="py-3.5 px-4 font-medium text-slate-800">
@@ -494,10 +611,10 @@ export default function GateOperations() {
                     <td className="py-3.5 px-4 text-slate-600 tabular-nums">
                       {tx.gate_out_at
                         ? new Date(tx.gate_out_at).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          second: '2-digit',
-                        })
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                          })
                         : '—'}
                     </td>
                     <td className="py-3.5 px-4 text-slate-700 font-medium tabular-nums">
@@ -505,10 +622,11 @@ export default function GateOperations() {
                     </td>
                     <td className="py-3.5 px-4 text-right">
                       <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${tx.is_completed
-                          ? 'bg-slate-100 text-slate-600 border-slate-200'
-                          : 'bg-amber-50 text-amber-700 border-amber-200'
-                          }`}
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
+                          tx.is_completed
+                            ? 'bg-slate-100 text-slate-600 border-slate-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
                       >
                         {tx.is_completed ? 'Departed' : 'Inside Port'}
                       </span>

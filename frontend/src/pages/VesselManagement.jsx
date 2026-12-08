@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Ship, Plus, Search, RefreshCw, Trash2, X } from 'lucide-react';
+import { Ship, Plus, Search, RefreshCw, Trash2, X, Anchor } from 'lucide-react';
 import api from '../api/client';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
 import { validateCode, validateTextLength, extractApiError } from '../utils/validation';
 
-export default function VesselManagement() {
+const BERTHS = ['Berth 01', 'Berth 02', 'Berth 03', 'Berth 04'];
+
+export default function VesselManagement({ onNavigate }) {
   const toast = useToast();
   const [vessels, setVessels] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -19,6 +21,8 @@ export default function VesselManagement() {
   const [vesselName, setVesselName] = useState('');
   const [berthNumber, setBerthNumber] = useState('Berth 01');
   const [vesselStatus, setVesselStatus] = useState('SCHEDULED');
+  const [eta, setEta] = useState('');
+  const [etd, setEtd] = useState('');
   const [formError, setFormError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
@@ -51,9 +55,18 @@ export default function VesselManagement() {
     e.preventDefault();
     const errs = {
       vesselCode: validateCode(vesselCode, 'Vessel code', 3),
-      vesselName: validateTextLength(vesselName, { label: 'Vessel name', required: true, min: 2, max: 100 }),
+      vesselName: validateTextLength(vesselName, {
+        label: 'Vessel name',
+        required: true,
+        min: 2,
+        max: 100,
+      }),
+      etd:
+        eta && etd && new Date(etd) < new Date(eta)
+          ? 'ETD cannot be earlier than ETA.'
+          : null,
     };
-    if (errs.vesselCode || errs.vesselName) {
+    if (errs.vesselCode || errs.vesselName || errs.etd) {
       setFieldErrors(errs);
       return;
     }
@@ -66,10 +79,14 @@ export default function VesselManagement() {
         vessel_name: vesselName.trim(),
         berth_number: berthNumber,
         status: vesselStatus,
+        eta: eta ? new Date(eta).toISOString() : undefined,
+        etd: etd ? new Date(etd).toISOString() : undefined,
       });
       setShowModal(false);
       setVesselCode('');
       setVesselName('');
+      setEta('');
+      setEtd('');
       toast.success('Vessel schedule registered');
       fetchVessels();
     } catch (err) {
@@ -87,7 +104,7 @@ export default function VesselManagement() {
       setStatusUpdateModal(null);
       fetchVessels();
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Failed to update vessel status');
+      toast.error(extractApiError(err, 'Failed to update vessel status'));
     }
   };
 
@@ -99,7 +116,7 @@ export default function VesselManagement() {
       setDeleteTarget(null);
       fetchVessels();
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Failed to delete vessel');
+      toast.error(extractApiError(err, 'Failed to delete vessel'));
     }
   };
 
@@ -118,8 +135,54 @@ export default function VesselManagement() {
     }
   };
 
+  const formatSchedule = (dt) => {
+    if (!dt) return '—';
+    return new Date(dt).toLocaleDateString([], {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
   return (
     <div className="space-y-5">
+      {/* Live Berth Allocation Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {BERTHS.map((berth) => {
+          const occupant = vessels.find(
+            (v) => v.berth_number === berth && (v.status === 'BERTHED' || v.status === 'ARRIVED')
+          );
+          return (
+            <div
+              key={berth}
+              className={`bg-white rounded-xl border p-3.5 ${
+                occupant ? 'border-slate-200 border-l-[3px] border-l-blue-600' : 'border-slate-200'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+                  <Anchor className="w-3.5 h-3.5 text-slate-400" />
+                  {berth}
+                </span>
+                <span
+                  className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
+                    occupant
+                      ? 'bg-blue-50 text-blue-700 border-blue-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}
+                >
+                  {occupant ? occupant.status : 'Available'}
+                </span>
+              </div>
+              <div className="mt-2 text-xs text-slate-600 truncate">
+                {occupant ? occupant.vessel_name : 'Open for berthing'}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
       {/* Filter & Actions Bar */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full sm:w-auto">
@@ -166,9 +229,10 @@ export default function VesselManagement() {
           <button
             onClick={() => {
               setFormError(null);
+              setFieldErrors({});
               setShowModal(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors shadow-xs"
           >
             <Plus className="w-4 h-4" />
             <span>Register Vessel</span>
@@ -184,8 +248,10 @@ export default function VesselManagement() {
               <tr>
                 <th className="py-3 px-4 font-medium">Vessel Code</th>
                 <th className="py-3 px-4 font-medium">Vessel Name</th>
-                <th className="py-3 px-4 font-medium">Assigned Berth</th>
-                <th className="py-3 px-4 font-medium">Containers</th>
+                <th className="py-3 px-4 font-medium">Berth</th>
+                <th className="py-3 px-4 font-medium">ETA</th>
+                <th className="py-3 px-4 font-medium">ETD</th>
+                <th className="py-3 px-4 font-medium">Cargo</th>
                 <th className="py-3 px-4 font-medium">Stage</th>
                 <th className="py-3 px-4 font-medium text-right">Actions</th>
               </tr>
@@ -193,14 +259,14 @@ export default function VesselManagement() {
             <tbody className="divide-y divide-slate-100">
               {vessels.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                  <td colSpan={8} className="py-10 text-center text-slate-400">
                     {loading ? 'Loading vessel schedules...' : 'No vessels found matching criteria.'}
                   </td>
                 </tr>
               ) : (
                 vessels.map((v) => (
                   <tr key={v.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3.5 px-4 font-mono font-semibold text-maritime-navy">
+                    <td className="py-3.5 px-4 font-mono font-semibold text-slate-900">
                       {v.vessel_code}
                     </td>
                     <td className="py-3.5 px-4 font-medium text-slate-900">
@@ -212,8 +278,20 @@ export default function VesselManagement() {
                     <td className="py-3.5 px-4 text-slate-600">
                       {v.berth_number || 'Awaiting Berth'}
                     </td>
-                    <td className="py-3.5 px-4 text-slate-700 tabular-nums">
-                      <span className="font-semibold text-slate-900">{v.container_count}</span> units
+                    <td className="py-3.5 px-4 text-slate-600 tabular-nums whitespace-nowrap">
+                      {formatSchedule(v.eta)}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-600 tabular-nums whitespace-nowrap">
+                      {formatSchedule(v.etd)}
+                    </td>
+                    <td className="py-3.5 px-4 tabular-nums">
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.(`/containers?vessel_id=${v.id}`)}
+                        className="font-medium text-blue-600 hover:underline"
+                      >
+                        {v.container_count} units
+                      </button>
                     </td>
                     <td className="py-3.5 px-4">
                       <span
@@ -224,7 +302,7 @@ export default function VesselManagement() {
                         {v.status}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-right space-x-2">
+                    <td className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap">
                       <button
                         onClick={() => setStatusUpdateModal(v)}
                         className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
@@ -285,7 +363,9 @@ export default function VesselManagement() {
                   }}
                   placeholder="e.g. V-HAPAG-ALB"
                   className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
-                    fieldErrors.vesselCode ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
+                    fieldErrors.vesselCode
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
                   }`}
                 />
                 {fieldErrors.vesselCode && (
@@ -305,7 +385,9 @@ export default function VesselManagement() {
                   }}
                   placeholder="e.g. Hapag-Lloyd Al-Jmeliyah"
                   className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
-                    fieldErrors.vesselName ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
+                    fieldErrors.vesselName
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
                   }`}
                 />
                 {fieldErrors.vesselName && (
@@ -341,6 +423,35 @@ export default function VesselManagement() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">ETA (Optional)</label>
+                  <input
+                    type="datetime-local"
+                    value={eta}
+                    onChange={(e) => setEta(e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">ETD (Optional)</label>
+                  <input
+                    type="datetime-local"
+                    value={etd}
+                    onChange={(e) => {
+                      setEtd(e.target.value);
+                      if (fieldErrors.etd) setFieldErrors((p) => ({ ...p, etd: null }));
+                    }}
+                    className={`w-full px-2.5 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
+                      fieldErrors.etd ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                    }`}
+                  />
+                  {fieldErrors.etd && (
+                    <p className="mt-1 text-[11px] text-red-600">{fieldErrors.etd}</p>
+                  )}
+                </div>
+              </div>
+
               <div className="pt-3 flex justify-end gap-2">
                 <button
                   type="button"
@@ -352,7 +463,7 @@ export default function VesselManagement() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white font-medium disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Register Vessel'}
                 </button>
@@ -369,9 +480,7 @@ export default function VesselManagement() {
             <div className="flex items-start justify-between mb-4">
               <div>
                 <h4 className="text-sm font-semibold text-slate-900">Update Vessel Stage</h4>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {statusUpdateModal.vessel_name}
-                </p>
+                <p className="text-xs text-slate-500 mt-0.5">{statusUpdateModal.vessel_name}</p>
               </div>
               <button
                 onClick={() => setStatusUpdateModal(null)}
@@ -388,13 +497,13 @@ export default function VesselManagement() {
                   onClick={() => handleUpdateStatus(st)}
                   className={`w-full py-2.5 px-3.5 rounded-lg border text-xs font-medium text-left flex items-center justify-between transition-colors ${
                     statusUpdateModal.status === st
-                      ? 'border-maritime-sky bg-maritime-ice text-maritime-navy font-semibold'
+                      ? 'border-blue-500 bg-blue-50 text-blue-900 font-semibold'
                       : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                   }`}
                 >
                   <span>{st}</span>
                   {statusUpdateModal.status === st && (
-                    <span className="text-[11px] text-maritime-sky">Current</span>
+                    <span className="text-[11px] text-blue-600">Current</span>
                   )}
                 </button>
               ))}

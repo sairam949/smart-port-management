@@ -166,12 +166,23 @@ function MainDashboard() {
   const operationsItems = NAV_ITEMS.filter((i) => i.group === 'Operations' && hasAnyRole(i.roles));
   const adminItems = NAV_ITEMS.filter((i) => i.group === 'Administration' && hasAnyRole(i.roles));
 
-  const handleSelectTab = (key) => {
+  const handleSelectTab = (key, queryString = '') => {
     setActiveTab(key);
     setSidebarOpen(false);
     const target = NAV_ITEMS.find((i) => i.key === key);
-    if (target && window.location.pathname !== target.path) {
-      window.history.pushState({ tab: key }, '', target.path);
+    if (target) {
+      const nextUrl = `${target.path}${queryString}`;
+      if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+        window.history.pushState({ tab: key }, '', nextUrl);
+      }
+    }
+  };
+
+  const navigateToPath = (fullPath) => {
+    const [pathname, search] = fullPath.split('?');
+    const tabKey = getTabFromPath(pathname);
+    if (tabKey) {
+      handleSelectTab(tabKey, search ? `?${search}` : '');
     }
   };
 
@@ -365,13 +376,13 @@ function MainDashboard() {
         <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-8 py-6">
           {activeTab === 'analytics' && (
             <RoleGuard allowedRoles={['ADMIN', 'OPERATIONS_MANAGER', 'OPERATIONS_OFFICER']}>
-              <CommandDashboard />
+              <CommandDashboard onNavigate={navigateToPath} />
             </RoleGuard>
           )}
 
           {activeTab === 'vessels' && (
             <RoleGuard allowedRoles={['ADMIN', 'OPERATIONS_OFFICER', 'OPERATIONS_MANAGER']}>
-              <VesselManagement />
+              <VesselManagement onNavigate={navigateToPath} />
             </RoleGuard>
           )}
 
@@ -385,19 +396,19 @@ function MainDashboard() {
                 'OPERATIONS_MANAGER',
               ]}
             >
-              <ContainerManagement />
+              <ContainerManagement onNavigate={navigateToPath} />
             </RoleGuard>
           )}
 
           {activeTab === 'yard' && (
             <RoleGuard allowedRoles={['ADMIN', 'YARD_OPERATOR', 'OPERATIONS_MANAGER']}>
-              <YardManagement />
+              <YardManagement onNavigate={navigateToPath} />
             </RoleGuard>
           )}
 
           {activeTab === 'gate' && (
             <RoleGuard allowedRoles={['ADMIN', 'GATE_OPERATOR', 'OPERATIONS_MANAGER']}>
-              <GateOperations />
+              <GateOperations onNavigate={navigateToPath} />
             </RoleGuard>
           )}
 

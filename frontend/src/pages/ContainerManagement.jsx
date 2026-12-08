@@ -1,5 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Search, History, RefreshCw, User, Ship, X } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  History,
+  RefreshCw,
+  User,
+  Ship,
+  X,
+  FileSpreadsheet,
+  ArrowRight,
+} from 'lucide-react';
 import api from '../api/client';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
@@ -10,13 +20,25 @@ import {
   extractApiError,
 } from '../utils/validation';
 
-export default function ContainerManagement() {
+const LIFECYCLE_STEPS = [
+  { key: 'INBOUND', label: 'Inbound' },
+  { key: 'DISCHARGED', label: 'Discharged' },
+  { key: 'IN_YARD', label: 'In Yard' },
+  { key: 'READY_FOR_PICKUP', label: 'Ready for Pickup' },
+  { key: 'DEPARTED', label: 'Departed' },
+];
+
+export default function ContainerManagement({ onNavigate }) {
   const toast = useToast();
   const [containers, setContainers] = useState([]);
   const [vessels, setVessels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [vesselFilter, setVesselFilter] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('vessel_id') || '';
+  });
 
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [statusModal, setStatusModal] = useState(null);
@@ -41,6 +63,7 @@ export default function ContainerManagement() {
     try {
       const params = {};
       if (statusFilter) params.status = statusFilter;
+      if (vesselFilter) params.vessel_id = vesselFilter;
       if (search) params.search = search;
       const res = await api.get(API_ENDPOINTS.CONTAINERS.LIST, { params });
       setContainers(res.data);
@@ -56,14 +79,17 @@ export default function ContainerManagement() {
       const res = await api.get(API_ENDPOINTS.VESSELS.LIST);
       setVessels(res.data);
     } catch (err) {
-      // Non-critical if user role cannot list vessels
+      // Optional for non-vessel roles
     }
   };
 
   useEffect(() => {
     fetchContainers();
+  }, [statusFilter, vesselFilter]);
+
+  useEffect(() => {
     fetchVessels();
-  }, [statusFilter]);
+  }, []);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -75,7 +101,11 @@ export default function ContainerManagement() {
     const errs = {
       containerNumber: validateCode(containerNumber, 'Container number', 4),
       weightTons: validateWeightTons(weightTons),
-      cargoDesc: validateTextLength(cargoDesc, { label: 'Cargo description', required: false, max: 255 }),
+      cargoDesc: validateTextLength(cargoDesc, {
+        label: 'Cargo description',
+        required: false,
+        max: 255,
+      }),
     };
     if (errs.containerNumber || errs.weightTons || errs.cargoDesc) {
       setFieldErrors(errs);
@@ -117,13 +147,13 @@ export default function ContainerManagement() {
     try {
       await api.patch(API_ENDPOINTS.CONTAINERS.UPDATE_STATUS(statusModal.id), {
         new_status: targetStatus,
-        notes: statusNotes || undefined,
+        notes: statusNotes.trim() || undefined,
       });
       toast.success(`Status updated to ${targetStatus.replace(/_/g, ' ')}`);
       setStatusModal(null);
       fetchContainers();
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Failed to update status');
+      toast.error(extractApiError(err, 'Failed to update status'));
     }
   };
 
@@ -138,6 +168,35 @@ export default function ContainerManagement() {
     } finally {
       setHistoryLoading(false);
     }
+  };
+
+  const handleExportCsv = () => {
+    if (!containers.length) {
+      toast.info('No containers to export');
+      return;
+    }
+    const headers = ['Container Number', 'Vessel', 'Type', 'Weight (T)', 'Status', 'Cargo'];
+    const lines = [
+      headers.join(','),
+      ...containers.map((c) =>
+        [
+          c.container_number,
+          `"${(c.vessel_name || 'Shore-side').replace(/"/g, '""')}"`,
+          c.container_type,
+          c.weight_tons,
+          c.status,
+          `"${(c.cargo_description || 'General Cargo').replace(/"/g, '""')}"`,
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `container-manifest-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('Container manifest exported');
   };
 
   const getStatusBadge = (st) => {
@@ -157,62 +216,105 @@ export default function ContainerManagement() {
     }
   };
 
+  const activeVesselName = vessels.find((v) => v.id === vesselFilter)?.vessel_name;
+
   return (
     <div className="space-y-5">
       {/* Filter & Actions Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search container number..."
-              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30 focus:border-maritime-sky"
-            />
+      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search container number..."
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30 focus:border-maritime-sky"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+            >
+              Search
+            </button>
+          </form>
+
+          <div className="flex flex-wrap items-center gap-2 justify-end">
+            {vesselFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setVesselFilter('');
+                  window.history.replaceState({}, '', '/containers');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-medium"
+              >
+                <span>Vessel: {activeVesselName || 'Filtered'}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+
+            <button
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
+              <span>Export CSV</span>
+            </button>
+
+            <button
+              onClick={fetchContainers}
+              disabled={loading}
+              className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+              title="Refresh"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+
+            <button
+              onClick={() => {
+                setFormError(null);
+                setFieldErrors({});
+                setShowRegisterModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Register Container</span>
+            </button>
           </div>
-          <button
-            type="submit"
-            className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
-          >
-            Search
-          </button>
-        </form>
+        </div>
 
-        <div className="flex items-center gap-2 justify-end">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
-          >
-            <option value="">All Statuses</option>
-            <option value="INBOUND">Inbound</option>
-            <option value="DISCHARGED">Discharged</option>
-            <option value="IN_YARD">In Yard</option>
-            <option value="READY_FOR_PICKUP">Ready for Pickup</option>
-            <option value="DEPARTED">Departed</option>
-          </select>
-
+        {/* Status Filter Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-slate-100">
           <button
-            onClick={fetchContainers}
-            disabled={loading}
-            className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
-            title="Refresh"
+            type="button"
+            onClick={() => setStatusFilter('')}
+            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              statusFilter === ''
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            All
           </button>
-
-          <button
-            onClick={() => {
-              setFormError(null);
-              setShowRegisterModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white text-xs font-medium transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Register Container</span>
-          </button>
+          {LIFECYCLE_STEPS.map((st) => (
+            <button
+              key={st.key}
+              type="button"
+              onClick={() => setStatusFilter(st.key)}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                statusFilter === st.key
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {st.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -240,7 +342,7 @@ export default function ContainerManagement() {
               ) : (
                 containers.map((c) => (
                   <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3.5 px-4 font-mono font-semibold text-maritime-navy">
+                    <td className="py-3.5 px-4 font-mono font-semibold text-slate-900">
                       {c.container_number}
                     </td>
                     <td className="py-3.5 px-4 text-slate-700">
@@ -250,7 +352,8 @@ export default function ContainerManagement() {
                       </div>
                     </td>
                     <td className="py-3.5 px-4 text-slate-600 tabular-nums">
-                      <span className="font-medium text-slate-800">{c.container_type}</span> · {c.weight_tons}T
+                      <span className="font-medium text-slate-800">{c.container_type}</span> ·{' '}
+                      {c.weight_tons}T
                     </td>
                     <td className="py-3.5 px-4 text-slate-600 truncate max-w-xs">
                       {c.cargo_description || 'General Cargo'}
@@ -264,7 +367,29 @@ export default function ContainerManagement() {
                         {c.status.replace(/_/g, ' ')}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                      {(c.status === 'INBOUND' || c.status === 'DISCHARGED') && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate?.('/yard')}
+                          className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 inline-flex items-center gap-1"
+                        >
+                          <span>Assign Slot</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      )}
+                      {c.status === 'READY_FOR_PICKUP' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNavigate?.(`/gate?container=${encodeURIComponent(c.container_number)}`)
+                          }
+                          className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 inline-flex items-center gap-1"
+                        >
+                          <span>Gate Out</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      )}
                       <button
                         onClick={() => handleOpenStatusModal(c)}
                         className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
@@ -321,11 +446,14 @@ export default function ContainerManagement() {
                   value={containerNumber}
                   onChange={(e) => {
                     setContainerNumber(e.target.value);
-                    if (fieldErrors.containerNumber) setFieldErrors((p) => ({ ...p, containerNumber: null }));
+                    if (fieldErrors.containerNumber)
+                      setFieldErrors((p) => ({ ...p, containerNumber: null }));
                   }}
                   placeholder="e.g. MSCU-9928174"
                   className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
-                    fieldErrors.containerNumber ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
+                    fieldErrors.containerNumber
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
                   }`}
                 />
                 {fieldErrors.containerNumber && (
@@ -364,7 +492,9 @@ export default function ContainerManagement() {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Gross Weight (Tons)</label>
+                  <label className="block font-medium text-slate-700 mb-1">
+                    Gross Weight (Tons)
+                  </label>
                   <input
                     type="number"
                     step="0.1"
@@ -373,10 +503,13 @@ export default function ContainerManagement() {
                     value={weightTons}
                     onChange={(e) => {
                       setWeightTons(e.target.value);
-                      if (fieldErrors.weightTons) setFieldErrors((p) => ({ ...p, weightTons: null }));
+                      if (fieldErrors.weightTons)
+                        setFieldErrors((p) => ({ ...p, weightTons: null }));
                     }}
                     className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
-                      fieldErrors.weightTons ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                      fieldErrors.weightTons
+                        ? 'border-red-400 focus:ring-red-200'
+                        : 'border-slate-300 focus:ring-maritime-sky/30'
                     }`}
                   />
                   {fieldErrors.weightTons && (
@@ -397,7 +530,9 @@ export default function ContainerManagement() {
                   }}
                   placeholder="e.g. Telecommunication Equipment"
                   className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
-                    fieldErrors.cargoDesc ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                    fieldErrors.cargoDesc
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-slate-300 focus:ring-maritime-sky/30'
                   }`}
                 />
                 {fieldErrors.cargoDesc && (
@@ -416,7 +551,7 @@ export default function ContainerManagement() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white font-medium disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Register Container'}
                 </button>
@@ -426,7 +561,7 @@ export default function ContainerManagement() {
         </div>
       )}
 
-      {/* Modal: Update Container Status */}
+      {/* Modal: Update Container Status with Visual Lifecycle Stepper */}
       {statusModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
@@ -445,26 +580,44 @@ export default function ContainerManagement() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveStatus} className="space-y-3.5 text-xs">
+            <form onSubmit={handleSaveStatus} className="space-y-4 text-xs">
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Target Stage</label>
-                <select
-                  value={targetStatus}
-                  onChange={(e) => setTargetStatus(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
-                >
-                  <option value="INBOUND">Inbound (Vessel en route)</option>
-                  <option value="DISCHARGED">Discharged (Unloaded at berth)</option>
-                  <option value="IN_YARD">In Yard (Allocated in block)</option>
-                  <option value="READY_FOR_PICKUP">Ready for Pickup (Cleared for dispatch)</option>
-                  <option value="DEPARTED">Departed (Gate-Out completed)</option>
-                </select>
+                <label className="block font-medium text-slate-700 mb-2">Select Target Stage</label>
+                <div className="space-y-1.5">
+                  {LIFECYCLE_STEPS.map((st, idx) => {
+                    const isSelected = targetStatus === st.key;
+                    const isCurrent = statusModal.status === st.key;
+                    return (
+                      <button
+                        key={st.key}
+                        type="button"
+                        onClick={() => setTargetStatus(st.key)}
+                        className={`w-full px-3 py-2 rounded-lg border text-left flex items-center justify-between transition-colors ${
+                          isSelected
+                            ? 'border-blue-500 bg-blue-50 text-blue-900 font-semibold'
+                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono text-slate-400">0{idx + 1}</span>
+                          <span>{st.label}</span>
+                        </span>
+                        {isCurrent && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                            Current
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Notes</label>
+                <label className="block font-medium text-slate-700 mb-1">Audit Notes</label>
                 <textarea
                   rows={2}
+                  maxLength={500}
                   value={statusNotes}
                   onChange={(e) => setStatusNotes(e.target.value)}
                   placeholder="Optional transition notes..."
@@ -472,7 +625,7 @@ export default function ContainerManagement() {
                 />
               </div>
 
-              <div className="pt-3 flex justify-end gap-2">
+              <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setStatusModal(null)}
@@ -482,7 +635,7 @@ export default function ContainerManagement() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white font-medium"
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium"
                 >
                   Save Status
                 </button>
@@ -524,21 +677,22 @@ export default function ContainerManagement() {
                 <div className="relative border-l border-slate-200 ml-3 pl-5 space-y-4">
                   {historyRecords.map((hr) => (
                     <div key={hr.id} className="relative">
-                      <div className="absolute -left-[25px] top-1.5 w-2.5 h-2.5 rounded-full bg-maritime-sky ring-4 ring-white" />
+                      <div className="absolute -left-[25px] top-1.5 w-2.5 h-2.5 rounded-full bg-blue-600 ring-4 ring-white" />
                       <div className="bg-slate-50 rounded-lg p-3 border border-slate-200/80">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-xs text-slate-900">
                             {hr.previous_status
-                              ? `${hr.previous_status.replace(/_/g, ' ')} → ${hr.new_status.replace(/_/g, ' ')}`
+                              ? `${hr.previous_status.replace(/_/g, ' ')} → ${hr.new_status.replace(
+                                  /_/g,
+                                  ' '
+                                )}`
                               : `Initial: ${hr.new_status.replace(/_/g, ' ')}`}
                           </span>
                           <span className="text-[11px] text-slate-400 font-mono">
                             {new Date(hr.changed_at).toLocaleString()}
                           </span>
                         </div>
-                        {hr.notes && (
-                          <p className="text-xs text-slate-600 mt-1">{hr.notes}</p>
-                        )}
+                        {hr.notes && <p className="text-xs text-slate-600 mt-1">{hr.notes}</p>}
                         <div className="mt-2 pt-2 border-t border-slate-200/60 flex items-center text-[11px] text-slate-500 gap-1">
                           <User className="w-3 h-3 text-slate-400" />
                           <span>{hr.operator_name || 'System'}</span>
