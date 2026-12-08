@@ -1,7 +1,23 @@
 import React, { useState } from 'react';
-import { Anchor, AlertCircle, ArrowRight, Eye, EyeOff, ChevronDown } from 'lucide-react';
+import {
+  Anchor,
+  AlertCircle,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Ship,
+  Grid,
+  Truck,
+  ShieldCheck,
+  UserPlus,
+  LogIn,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { validateEmail, validatePassword } from '../utils/validation';
+import {
+  validateEmail,
+  validatePassword,
+  validatePersonName,
+} from '../utils/validation';
 
 const QUICK_ACCOUNTS = [
   { label: 'Admin', email: 'admin@smartport.com', pw: 'admin123' },
@@ -12,14 +28,24 @@ const QUICK_ACCOUNTS = [
 ];
 
 export default function Login() {
-  const { login, loading, error, setError } = useAuth();
+  const { login, registerAdmin, loading, error, setError } = useAuth();
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
+
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showQuickSwitch, setShowQuickSwitch] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
 
-  const handleSelectAccount = (acc) => {
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
+    setFieldErrors({});
+    if (error) setError(null);
+  };
+
+  const handleQuickFill = (acc) => {
+    setMode('login');
     setEmail(acc.email);
     setPassword(acc.pw);
     setFieldErrors({});
@@ -28,96 +54,221 @@ export default function Login() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const errs = {
-      email: validateEmail(email),
-      password: validatePassword(password, { requiredOnly: true }),
-    };
-    if (errs.email || errs.password) {
-      setFieldErrors(errs);
-      return;
+    if (mode === 'login') {
+      const errs = {
+        email: validateEmail(email),
+        password: validatePassword(password, { requiredOnly: true }),
+      };
+      if (errs.email || errs.password) {
+        setFieldErrors(errs);
+        return;
+      }
+      setFieldErrors({});
+      await login(email.trim().toLowerCase(), password);
+    } else {
+      const errs = {
+        fullName: validatePersonName(fullName, 'Full name'),
+        email: validateEmail(email),
+        password: validatePassword(password, { minLength: 6 }),
+        confirmPassword:
+          confirmPassword !== password ? 'Passwords do not match.' : null,
+      };
+      if (errs.fullName || errs.email || errs.password || errs.confirmPassword) {
+        setFieldErrors(errs);
+        return;
+      }
+      setFieldErrors({});
+      await registerAdmin(fullName.trim(), email.trim().toLowerCase(), password);
     }
-    setFieldErrors({});
-    await login(email.trim().toLowerCase(), password);
   };
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row font-sans">
-      {/* Left Brand Panel */}
-      <div className="hidden lg:flex lg:w-[44%] bg-maritime-navy text-white flex-col justify-between p-12 relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-br from-maritime-navy via-maritime-dark to-slate-900 opacity-95" />
+      {/* Left Maritime Operations Showcase Panel */}
+      <div className="hidden lg:flex lg:w-[48%] bg-maritime-sidebar text-white flex-col justify-between p-12 relative overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-br from-[#0B1526] via-[#0F1E36] to-[#09111E]" />
         <div
           className="absolute inset-0 opacity-[0.06]"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 0)',
-            backgroundSize: '28px 28px',
+              'linear-gradient(to right, #94a3b8 1px, transparent 1px), linear-gradient(to bottom, #94a3b8 1px, transparent 1px)',
+            backgroundSize: '40px 40px',
           }}
         />
+        {/* Subtle Harbor Crane Silhouette */}
+        <svg
+          viewBox="0 0 600 220"
+          className="absolute bottom-0 left-0 right-0 w-full opacity-[0.09] pointer-events-none"
+          fill="none"
+        >
+          <path
+            d="M0 190 H600 M60 190 V65 L170 45 M60 65 L120 190 M115 60 V190 M220 190 V75 L330 55 M220 75 L280 190 M390 190 V135 H470 V190 M485 190 V150 H555 V190"
+            stroke="#93C5FD"
+            strokeWidth="2.5"
+          />
+          <rect x="405" y="115" width="45" height="20" stroke="#93C5FD" strokeWidth="2" />
+          <rect x="500" y="130" width="38" height="20" stroke="#93C5FD" strokeWidth="2" />
+        </svg>
 
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-maritime-sky flex items-center justify-center shadow-sm">
-            <Anchor className="w-5 h-5 text-white" />
+        {/* Top Brand */}
+        <div className="relative z-10 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/25">
+              <Anchor className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <span className="text-base font-semibold tracking-tight block leading-none">
+                Smart Port
+              </span>
+              <span className="text-[11px] text-slate-400 tracking-wider uppercase">
+                Terminal Operations
+              </span>
+            </div>
           </div>
-          <div>
-            <span className="text-base font-semibold tracking-tight block leading-none">
-              Smart Port
-            </span>
-            <span className="text-[11px] text-slate-300 tracking-wide uppercase">
-              Terminal Operations
-            </span>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] text-slate-300">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            Harbor Network Online
+          </span>
+        </div>
+
+        {/* Center Hero + Live Operations Preview Card */}
+        <div className="relative z-10 max-w-lg space-y-6 my-auto">
+          <div className="space-y-3">
+            <h1 className="text-3xl xl:text-4xl font-semibold tracking-tight leading-tight text-white">
+              Precision control for maritime terminals.
+            </h1>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Orchestrate vessel berthing, real-time container tracking, yard block
+              allocation, and gate clearance from a unified command workspace.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3 pt-2">
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 backdrop-blur-xs">
+              <div className="flex items-center justify-between text-slate-400 text-[11px] mb-1.5">
+                <span>Berths</span>
+                <Ship className="w-3.5 h-3.5 text-blue-400" />
+              </div>
+              <div className="text-base font-semibold text-white">4 Deepwater</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Live ETA/ETD</div>
+            </div>
+
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 backdrop-blur-xs">
+              <div className="flex items-center justify-between text-slate-400 text-[11px] mb-1.5">
+                <span>Yard Grid</span>
+                <Grid className="w-3.5 h-3.5 text-amber-400" />
+              </div>
+              <div className="text-base font-semibold text-white">3 Zones</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Dry, Reefer, Hazmat</div>
+            </div>
+
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 backdrop-blur-xs">
+              <div className="flex items-center justify-between text-slate-400 text-[11px] mb-1.5">
+                <span>Gate Desk</span>
+                <Truck className="w-3.5 h-3.5 text-emerald-400" />
+              </div>
+              <div className="text-base font-semibold text-white">24/7 Gate</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Clearance Verified</div>
+            </div>
           </div>
         </div>
 
-        <div className="relative z-10 max-w-md space-y-4">
-          <h1 className="text-3xl font-semibold tracking-tight leading-snug text-white">
-            Unified container yard, berth, and gate logistics.
-          </h1>
-          <p className="text-sm text-slate-300 leading-relaxed">
-            Coordinate vessel arrivals, track cargo lifecycle transitions, manage
-            1-to-1 yard slot allocations, and enforce terminal gate clearances from
-            one operational workspace.
-          </p>
-        </div>
-
-        <div className="relative z-10 flex items-center gap-6 text-xs text-slate-400 border-t border-white/10 pt-6">
-          <span>Berth Scheduling</span>
-          <span>•</span>
-          <span>Yard Control</span>
-          <span>•</span>
-          <span>Gate Clearance</span>
+        {/* Bottom Footer */}
+        <div className="relative z-10 flex items-center justify-between text-xs text-slate-400 border-t border-white/10 pt-5">
+          <span>Role-Based Access Control</span>
+          <span>PostgreSQL Persistent Telemetry</span>
         </div>
       </div>
 
-      {/* Right Sign-In Panel */}
-      <div className="flex-1 flex flex-col justify-center items-center px-6 py-12">
-        <div className="w-full max-w-sm">
+      {/* Right Auth Card Panel */}
+      <div className="flex-1 flex flex-col justify-center items-center px-6 py-10">
+        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200/90 shadow-sm p-7 sm:p-8">
           {/* Mobile Brand Header */}
-          <div className="lg:hidden flex items-center gap-2.5 mb-8">
-            <div className="w-9 h-9 rounded-lg bg-maritime-navy flex items-center justify-center text-white">
+          <div className="lg:hidden flex items-center gap-2.5 mb-6">
+            <div className="w-9 h-9 rounded-lg bg-maritime-sidebar flex items-center justify-center text-white">
               <Anchor className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-base font-semibold text-maritime-navy leading-tight">
+              <div className="text-base font-semibold text-slate-900 leading-tight">
                 Smart Port
               </div>
               <div className="text-[11px] text-slate-500">Terminal Operations</div>
             </div>
           </div>
 
-          <div className="mb-7">
-            <h2 className="text-xl font-semibold text-slate-900 tracking-tight">
-              Sign in to your account
+          {/* Mode Tabs: Sign In / Register Admin Profile */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 mb-6">
+            <button
+              type="button"
+              onClick={() => switchMode('login')}
+              className={`py-2 px-3 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-all ${
+                mode === 'login'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Sign In</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('register')}
+              className={`py-2 px-3 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-all ${
+                mode === 'register'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Register Admin</span>
+            </button>
+          </div>
+
+          <div className="mb-5">
+            <h2 className="text-lg font-semibold text-slate-900 tracking-tight">
+              {mode === 'login'
+                ? 'Sign in to your account'
+                : 'Create an Admin profile'}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Enter your terminal operator credentials to continue.
+              {mode === 'login'
+                ? 'Enter your terminal operator credentials to continue.'
+                : 'Register an independent Port Administrator workspace.'}
             </p>
           </div>
 
-          <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+          <form className="space-y-3.5" onSubmit={handleSubmit} noValidate>
             {error && (
               <div className="rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 flex items-start gap-2 text-xs text-red-700">
                 <AlertCircle className="w-4 h-4 shrink-0 text-red-500 mt-0.5" />
                 <span>{error}</span>
+              </div>
+            )}
+
+            {mode === 'register' && (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={fullName}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    if (fieldErrors.fullName)
+                      setFieldErrors((p) => ({ ...p, fullName: null }));
+                  }}
+                  placeholder="e.g. Captain James Cook"
+                  className={`w-full px-3.5 py-2.5 rounded-lg border bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                    fieldErrors.fullName
+                      ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
+                      : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
+                  }`}
+                />
+                {fieldErrors.fullName && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.fullName}</p>
+                )}
               </div>
             )}
 
@@ -156,9 +307,10 @@ export default function Login() {
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
-                    if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: null }));
+                    if (fieldErrors.password)
+                      setFieldErrors((p) => ({ ...p, password: null }));
                   }}
-                  placeholder="Enter your password"
+                  placeholder={mode === 'register' ? 'Minimum 6 characters' : 'Enter your password'}
                   className={`w-full pl-3.5 pr-10 py-2.5 rounded-lg border bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors ${
                     fieldErrors.password
                       ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
@@ -179,47 +331,78 @@ export default function Login() {
               )}
             </div>
 
+            {mode === 'register' && (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Confirm Password
+                </label>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  maxLength={128}
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (fieldErrors.confirmPassword)
+                      setFieldErrors((p) => ({ ...p, confirmPassword: null }));
+                  }}
+                  placeholder="Re-enter password"
+                  className={`w-full px-3.5 py-2.5 rounded-lg border bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                    fieldErrors.confirmPassword
+                      ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
+                      : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
+                  }`}
+                />
+                {fieldErrors.confirmPassword && (
+                  <p className="mt-1 text-[11px] text-red-600">
+                    {fieldErrors.confirmPassword}
+                  </p>
+                )}
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 px-4 rounded-lg bg-maritime-navy hover:bg-maritime-dark text-white text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50 shadow-xs mt-1"
             >
-              <span>{loading ? 'Signing in...' : 'Sign In'}</span>
+              <span>
+                {loading
+                  ? mode === 'login'
+                    ? 'Signing in...'
+                    : 'Creating Admin Profile...'
+                  : mode === 'login'
+                  ? 'Sign In'
+                  : 'Create Admin Profile'}
+              </span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
-          {/* Discreet Operator Quick-Fill */}
-          <div className="mt-8 pt-5 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={() => setShowQuickSwitch((prev) => !prev)}
-              className="w-full flex items-center justify-between text-xs text-slate-500 hover:text-slate-700 font-medium"
-            >
-              <span>Operator Test Credentials</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform ${showQuickSwitch ? 'rotate-180' : ''
+          {/* Quick Logins (always visible for fast role switching) */}
+          <div className="mt-6 pt-5 border-t border-slate-200">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                Quick Logins
+              </span>
+              <span className="text-[11px] text-slate-400">Click to fill</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.email}
+                  type="button"
+                  onClick={() => handleQuickFill(acc)}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors ${
+                    mode === 'login' && email === acc.email
+                      ? 'bg-blue-50 border-blue-400 text-blue-800'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                   }`}
-              />
-            </button>
-
-            {showQuickSwitch && (
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {QUICK_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => handleSelectAccount(acc)}
-                    className={`px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors ${email === acc.email
-                      ? 'bg-maritime-ice border-maritime-sky text-maritime-navy'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                      }`}
-                  >
-                    {acc.label}
-                  </button>
-                ))}
-              </div>
-            )}
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

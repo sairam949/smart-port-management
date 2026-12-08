@@ -8,7 +8,8 @@ from app.schemas.container import (
     ContainerCreate, 
     ContainerResponse, 
     ContainerStatusUpdate, 
-    StatusHistoryResponse
+    StatusHistoryResponse,
+    ContainerTrackingResponse,
 )
 from app.services.container_service import (
     list_containers,
@@ -16,6 +17,7 @@ from app.services.container_service import (
     create_container,
     update_container_status,
     get_container_history,
+    get_container_tracking,
 )
 from app.api.deps import require_roles, get_current_user
 
@@ -88,3 +90,25 @@ def get_container_audit_history(
     Retrieve chronological audit trail of all status updates for a container (BRD 5.3 & Rule 9).
     """
     return get_container_history(db, container_id=container_id)
+
+
+@router.get("/{container_id}/tracking", response_model=ContainerTrackingResponse)
+def track_container_by_id(
+    container_id: str,
+    db: Session = Depends(get_db),
+):
+    """
+    Retrieve complete live tracking dossier (vessel, yard slot, gate movement, status history).
+    """
+    return get_container_tracking(db, container_id=container_id)
+
+
+@router.get("/track/{container_number}", response_model=ContainerTrackingResponse)
+def track_container_by_number(
+    container_number: str,
+    db: Session = Depends(get_db),
+):
+    """
+    Retrieve complete live tracking dossier by container number.
+    """
+    return get_container_tracking(db, container_number=container_number)

@@ -23,10 +23,11 @@ async def lifespan(app: FastAPI):
     try:
         # Create all tables defined in Base metadata
         Base.metadata.create_all(bind=engine)
-        # Ensure existing PostgreSQL yard_slots.yard_zone column supports full zone labels
+        # Ensure existing PostgreSQL schema columns are up to date
         if engine.dialect.name == "postgresql":
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE yard_slots ALTER COLUMN yard_zone TYPE VARCHAR(60);"))
+                conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL;"))
         # Seed default roles and demo persona accounts
         db = SessionLocal()
         try:

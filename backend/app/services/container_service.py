@@ -5,6 +5,8 @@ from fastapi import HTTPException, status
 
 from app.models.container import Container, ContainerStatusHistory
 from app.models.vessel import Vessel
+from app.models.yard import ContainerAllocation, YardSlot
+from app.models.gate import GateTransaction
 from app.models.user import User
 from app.schemas.container import ContainerCreate, ContainerStatusUpdate
 
@@ -15,6 +17,37 @@ VALID_CONTAINER_STATUSES = [
     "READY_FOR_PICKUP",  # Customs and clearance approved
     "DEPARTED"           # Exited gate via truck
 ]
+
+def _enrich_container_location(db: Session, container: Container) -> Container:
+    container.vessel_name = container.vessel.vessel_name if container.vessel else "Unassigned / Shore-side"
+    active_alloc = (
+        db.query(ContainerAllocation)
+        .options(joinedload(ContainerAllocation.yard_slot))
+        .filter(
+            ContainerAllocation.container_id == container.id,
+            ContainerAllocation.released_at.is_(None),
+        )
+        .first()
+    )
+    if active_alloc and active_alloc.yard_slot:
+        container.yard_slot_code = active_alloc.yard_slot.slot_code
+        container.yard_zone = active_alloc.yard_slot.yard_zone
+        container.current_location = f"Yard {active_alloc.yard_slot.slot_code}"
+    elif container.status == "DEPARTED":
+        container.yard_slot_code = None
+        container.yard_zone = None
+        container.current_location = "Gate Dispatched"
+    elif container.vessel:
+        berth = container.vessel.berth_number or "Anchorage"
+        container.yard_slot_code = None
+        container.yard_zone = None
+        container.current_location = f"{container.vessel.vessel_name} ({berth})"
+    else:
+        container.yard_slot_code = None
+        container.yard_zone = None
+        container.current_location = "Shore-side / Unassigned"
+    return container
+
 
 def list_containers(
     db: Session, 
@@ -35,7 +68,7 @@ def list_containers(
 
     containers = query.order_by(Container.created_at.desc()).offset(skip).limit(limit).all()
     for c in containers:
-        c.vessel_name = c.vessel.vessel_name if c.vessel else "Unassigned / Shore-side"
+        _enrich_container_location(db, c)
     return containers
 
 def get_container_by_id(db: Session, container_id: str) -> Optional[Container]:
@@ -46,7 +79,7 @@ def get_container_by_id(db: Session, container_id: str) -> Optional[Container]:
         .first()
     )
     if container:
-        container.vessel_name = container.vessel.vessel_name if container.vessel else "Unassigned / Shore-side"
+        _enrich_container_location(db, container)
     return container
 
 def get_container_by_number(db: Session, container_number: str) -> Optional[Container]:
@@ -86,7 +119,7 @@ def create_container(db: Session, container_in: ContainerCreate, user_id: Option
     db.add(history_entry)
     db.commit()
     db.refresh(container)
-    container.vessel_name = container.vessel.vessel_name if container.vessel else "Unassigned / Shore-side"
+    _enrich_container_location(db, container)
     return container
 
 def update_container_status(
@@ -129,8 +162,88 @@ def update_container_status(
     db.add(history_entry)
     db.commit()
     db.refresh(container)
-    container.vessel_name = container.vessel.vessel_name if container.vessel else "Unassigned / Shore-side"
+    _enrich_container_location(db, container)
     return container
+
+
+def get_container_tracking(db: Session, container_id: Optional[str] = None, container_number: Optional[str] = None) -> dict:
+    """
+    Aggregates full live tracking dossier for a container: current location, vessel,
+    yard allocation history, gate transactions, and status audit history.
+    """
+    query = db.query(Container).options(joinedload(Container.vessel))
+    if container_id:
+        container = query.filter(Container.id == container_id).first()
+    elif container_number:
+        container = query.filter(Container.container_number == container_number.upper().strip()).first()
+    else:
+        container = None
+
+    if not container:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Container not found")
+
+    _enrich_container_location(db, container)
+
+    allocs = (
+        db.query(ContainerAllocation)
+        .options(joinedload(ContainerAllocation.yard_slot))
+        .filter(ContainerAllocation.container_id == container.id)
+        .order_by(ContainerAllocation.allocated_at.desc())
+        .all()
+    )
+    allocation_history = [
+        {
+            "id": a.id,
+            "slot_code": a.yard_slot.slot_code if a.yard_slot else "UNKNOWN",
+            "yard_zone": a.yard_slot.yard_zone if a.yard_slot else "Unknown Zone",
+            "allocated_at": a.allocated_at,
+            "released_at": a.released_at,
+            "is_active": a.released_at is None,
+        }
+        for a in allocs
+    ]
+    active_allocation = next((a for a in allocation_history if a["is_active"]), None)
+
+    gate_txs = (
+        db.query(GateTransaction)
+        .options(joinedload(GateTransaction.truck))
+        .filter(GateTransaction.container_id == container.id)
+        .order_by(GateTransaction.gate_in_at.desc())
+        .all()
+    )
+    gate_transactions = [
+        {
+            "id": g.id,
+            "truck_number": g.truck.truck_number if g.truck else "UNKNOWN",
+            "driver_name": g.truck.driver_name if g.truck else "UNKNOWN",
+            "company_name": g.truck.company_name if g.truck else None,
+            "gate_in_at": g.gate_in_at,
+            "gate_out_at": g.gate_out_at,
+            "is_completed": g.gate_out_at is not None,
+        }
+        for g in gate_txs
+    ]
+
+    vessel_info = None
+    if container.vessel:
+        vessel_info = {
+            "id": container.vessel.id,
+            "vessel_code": container.vessel.vessel_code,
+            "vessel_name": container.vessel.vessel_name,
+            "berth_number": container.vessel.berth_number,
+            "status": container.vessel.status,
+            "eta": container.vessel.eta,
+            "etd": container.vessel.etd,
+        }
+
+    return {
+        "container": container,
+        "vessel": vessel_info,
+        "active_allocation": active_allocation,
+        "allocation_history": allocation_history,
+        "gate_transactions": gate_transactions,
+        "status_history": get_container_history(db, container.id),
+    }
 
 def get_container_history(db: Session, container_id: str) -> List[dict]:
     """

@@ -2,6 +2,7 @@ export const API_ENDPOINTS = {
   HEALTH: '/api/health',
   AUTH: {
     LOGIN: '/api/auth/login',
+    REGISTER_ADMIN: '/api/auth/register-admin',
     ME: '/api/auth/me',
     ROLES: '/api/auth/roles',
     SEED: '/api/auth/seed',
@@ -24,6 +25,9 @@ export const API_ENDPOINTS = {
     CREATE: '/api/containers',
     UPDATE_STATUS: (containerId) => `/api/containers/${containerId}/status`,
     HISTORY: (containerId) => `/api/containers/${containerId}/history`,
+    TRACKING: (containerId) => `/api/containers/${containerId}/tracking`,
+    TRACK_BY_NUMBER: (containerNumber) =>
+      `/api/containers/track/${encodeURIComponent(containerNumber)}`,
   },
   YARD: {
     SLOTS: '/api/yard/slots',

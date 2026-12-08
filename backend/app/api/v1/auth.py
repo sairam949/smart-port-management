@@ -4,11 +4,12 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import create_access_token
-from app.schemas.auth import LoginRequest, Token, UserResponse, RoleResponse
+from app.schemas.auth import LoginRequest, Token, UserResponse, RoleResponse, AdminRegisterRequest, UserCreate
 from app.models.user import Role
 from app.models.user import User
 from app.services.user_service import (
     authenticate_user, 
+    create_user,
     seed_default_roles_and_users,
     SYSTEM_ROLES
 )
@@ -43,6 +44,33 @@ def login(login_data: LoginRequest, db: Session = Depends(get_db)):
         "token_type": "bearer",
         "user": user,
     }
+
+@router.post("/register-admin", response_model=Token, status_code=status.HTTP_201_CREATED)
+def register_admin_profile(reg_data: AdminRegisterRequest, db: Session = Depends(get_db)):
+    """
+    Self-register a new independent Port Administrator profile.
+    """
+    if not db.query(Role).filter(Role.role_name == "ADMIN").first():
+        seed_default_roles_and_users(db)
+
+    new_admin = create_user(
+        db,
+        user_in=UserCreate(
+            full_name=reg_data.full_name,
+            email=reg_data.email,
+            password=reg_data.password,
+            role_names=["ADMIN"],
+            is_active=True,
+        ),
+        created_by=None,
+    )
+    access_token = create_access_token(subject=new_admin.id, roles=new_admin.roles)
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": new_admin,
+    }
+
 
 @router.get("/me", response_model=UserResponse)
 def read_current_user(current_user: User = Depends(get_current_user)):

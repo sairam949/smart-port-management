@@ -1,6 +1,6 @@
 from datetime import datetime
 import re
-from typing import Optional
+from typing import Optional, List
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 VALID_CONTAINER_STATUSES = {"INBOUND", "DISCHARGED", "IN_YARD", "READY_FOR_PICKUP", "DEPARTED"}
@@ -111,5 +111,46 @@ class ContainerResponse(ContainerBase):
     id: str
     status: str
     vessel_name: Optional[str] = None
+    yard_slot_code: Optional[str] = None
+    yard_zone: Optional[str] = None
+    current_location: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+
+class TrackingAllocationItem(BaseModel):
+    id: str
+    slot_code: str
+    yard_zone: str
+    allocated_at: datetime
+    released_at: Optional[datetime] = None
+    is_active: bool
+
+
+class TrackingGateItem(BaseModel):
+    id: str
+    truck_number: str
+    driver_name: str
+    company_name: Optional[str] = None
+    gate_in_at: datetime
+    gate_out_at: Optional[datetime] = None
+    is_completed: bool
+
+
+class TrackingVesselInfo(BaseModel):
+    id: str
+    vessel_code: str
+    vessel_name: str
+    berth_number: Optional[str] = None
+    status: str
+    eta: Optional[datetime] = None
+    etd: Optional[datetime] = None
+
+
+class ContainerTrackingResponse(BaseModel):
+    container: ContainerResponse
+    vessel: Optional[TrackingVesselInfo] = None
+    active_allocation: Optional[TrackingAllocationItem] = None
+    allocation_history: List[TrackingAllocationItem] = []
+    gate_transactions: List[TrackingGateItem] = []
+    status_history: List[StatusHistoryResponse] = []

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import api from '../api/client';
 import { API_ENDPOINTS } from '../api/endpoints';
+import { extractApiError } from '../utils/validation';
 
 const AuthContext = createContext(null);
 
@@ -55,7 +56,32 @@ export const AuthProvider = ({ children }) => {
       localStorage.setItem('smartport_user', JSON.stringify(userData));
       return { success: true };
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Invalid email or password';
+      const msg = extractApiError(err, 'Invalid email or password');
+      setError(msg);
+      return { success: false, error: msg };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const registerAdmin = async (fullName, email, password) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.post(API_ENDPOINTS.AUTH.REGISTER_ADMIN, {
+        full_name: fullName,
+        email,
+        password,
+      });
+      const { access_token, user: userData } = response.data;
+
+      setToken(access_token);
+      setUser(userData);
+      localStorage.setItem('smartport_token', access_token);
+      localStorage.setItem('smartport_user', JSON.stringify(userData));
+      return { success: true };
+    } catch (err) {
+      const msg = extractApiError(err, 'Failed to register admin profile');
       setError(msg);
       return { success: false, error: msg };
     } finally {
@@ -76,7 +102,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, error, login, logout, hasRole, hasAnyRole, setError }}>
+    <AuthContext.Provider value={{ user, token, loading, error, login, registerAdmin, logout, hasRole, hasAnyRole, setError }}>
       {children}
     </AuthContext.Provider>
   );

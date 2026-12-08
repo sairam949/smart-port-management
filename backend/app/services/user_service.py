@@ -39,7 +39,7 @@ def authenticate_user(db: Session, email: str, password: str) -> Optional[User]:
         return None
     return user
 
-def create_user(db: Session, user_in: UserCreate) -> User:
+def create_user(db: Session, user_in: UserCreate, created_by: Optional[str] = None) -> User:
     # Check duplicate email
     existing = get_user_by_email(db, user_in.email)
     if existing:
@@ -53,6 +53,7 @@ def create_user(db: Session, user_in: UserCreate) -> User:
         email=user_in.email.lower(),
         password_hash=get_password_hash(user_in.password),
         is_active=user_in.is_active,
+        created_by=created_by,
     )
     db.add(db_user)
     db.flush()
@@ -68,19 +69,58 @@ def create_user(db: Session, user_in: UserCreate) -> User:
     db.refresh(db_user)
     return db_user
 
-def list_users(db: Session, skip: int = 0, limit: int = 100) -> List[User]:
-    return (
+def list_users(
+    db: Session,
+    current_user: Optional[User] = None,
+    skip: int = 0,
+    limit: int = 100
+) -> List[User]:
+    all_users = (
         db.query(User)
         .options(joinedload(User.user_roles).joinedload(UserRole.role))
-        .offset(skip)
-        .limit(limit)
+        .order_by(User.created_at.desc())
         .all()
     )
+    if not current_user:
+        return all_users[skip:skip + limit]
 
-def update_user_status(db: Session, user_id: str, is_active: bool) -> User:
+    is_default_admin = current_user.email == "admin@smartport.com"
+    scoped = []
+    for u in all_users:
+        if u.id == current_user.id or u.created_by == current_user.id:
+            scoped.append(u)
+        elif is_default_admin and u.created_by is None and "ADMIN" not in u.roles:
+            scoped.append(u)
+
+    return scoped[skip:skip + limit]
+
+def update_user_status(
+    db: Session,
+    user_id: str,
+    is_active: bool,
+    current_user: Optional[User] = None
+) -> User:
     user = get_user_by_id(db, user_id)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    if current_user:
+        if user.id == current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="You cannot deactivate your own active account.",
+            )
+        is_default_admin = current_user.email == "admin@smartport.com"
+        in_scope = (
+            user.created_by == current_user.id
+            or (is_default_admin and user.created_by is None and "ADMIN" not in user.roles)
+        )
+        if not in_scope:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. You can only manage user profiles under your organization.",
+            )
+
     user.is_active = is_active
     db.commit()
     db.refresh(user)

@@ -102,7 +102,38 @@ class UserResponse(UserBase):
     model_config = ConfigDict(from_attributes=True)
     id: str
     roles: List[str] = []
+    created_by: Optional[str] = None
     created_at: Optional[datetime] = None
+
+
+class AdminRegisterRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=100)
+    email: EmailStr
+    password: str = Field(..., min_length=6, max_length=128)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_admin_email(cls, v: str) -> str:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_admin_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Full name must be at least 2 characters.")
+        if not NAME_PATTERN.match(cleaned):
+            raise ValueError("Full name must start with a letter and contain only letters, spaces, '.', '-', or '''.")
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def validate_admin_password(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Password cannot be blank or whitespace only.")
+        return v
 
 
 class LoginRequest(BaseModel):

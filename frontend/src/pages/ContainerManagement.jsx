@@ -9,6 +9,10 @@ import {
   X,
   FileSpreadsheet,
   ArrowRight,
+  MapPin,
+  Grid,
+  Truck,
+  CheckCircle2,
 } from 'lucide-react';
 import api from '../api/client';
 import { API_ENDPOINTS } from '../api/endpoints';
@@ -45,6 +49,10 @@ export default function ContainerManagement({ onNavigate }) {
   const [historyModal, setHistoryModal] = useState(null);
   const [historyRecords, setHistoryRecords] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+
+  const [trackingModal, setTrackingModal] = useState(null);
+  const [trackingData, setTrackingData] = useState(null);
+  const [trackingLoading, setTrackingLoading] = useState(false);
 
   const [containerNumber, setContainerNumber] = useState('');
   const [vesselId, setVesselId] = useState('');
@@ -167,6 +175,20 @@ export default function ContainerManagement({ onNavigate }) {
       toast.error('Failed to load status history');
     } finally {
       setHistoryLoading(false);
+    }
+  };
+
+  const handleTrackContainer = async (container) => {
+    setTrackingModal(container);
+    setTrackingData(null);
+    setTrackingLoading(true);
+    try {
+      const res = await api.get(API_ENDPOINTS.CONTAINERS.TRACKING(container.id));
+      setTrackingData(res.data);
+    } catch (err) {
+      toast.error(extractApiError(err, 'Failed to load container tracking'));
+    } finally {
+      setTrackingLoading(false);
     }
   };
 
@@ -325,9 +347,9 @@ export default function ContainerManagement({ onNavigate }) {
             <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
               <tr>
                 <th className="py-3 px-4 font-medium">Container Number</th>
+                <th className="py-3 px-4 font-medium">Current Location</th>
                 <th className="py-3 px-4 font-medium">Carrier Vessel</th>
                 <th className="py-3 px-4 font-medium">Type & Weight</th>
-                <th className="py-3 px-4 font-medium">Cargo Description</th>
                 <th className="py-3 px-4 font-medium">Status</th>
                 <th className="py-3 px-4 font-medium text-right">Actions</th>
               </tr>
@@ -343,7 +365,16 @@ export default function ContainerManagement({ onNavigate }) {
                 containers.map((c) => (
                   <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-semibold text-slate-900">
-                      {c.container_number}
+                      <div>{c.container_number}</div>
+                      <div className="text-[11px] font-sans font-normal text-slate-400 truncate max-w-[180px]">
+                        {c.cargo_description || 'General Cargo'}
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-700">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800">
+                        <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span>{c.current_location || 'Shore-side'}</span>
+                      </span>
                     </td>
                     <td className="py-3.5 px-4 text-slate-700">
                       <div className="flex items-center gap-1.5">
@@ -355,9 +386,6 @@ export default function ContainerManagement({ onNavigate }) {
                       <span className="font-medium text-slate-800">{c.container_type}</span> ·{' '}
                       {c.weight_tons}T
                     </td>
-                    <td className="py-3.5 px-4 text-slate-600 truncate max-w-xs">
-                      {c.cargo_description || 'General Cargo'}
-                    </td>
                     <td className="py-3.5 px-4">
                       <span
                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${getStatusBadge(
@@ -368,11 +396,19 @@ export default function ContainerManagement({ onNavigate }) {
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleTrackContainer(c)}
+                        className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 inline-flex items-center gap-1"
+                      >
+                        <MapPin className="w-3 h-3" />
+                        <span>Track</span>
+                      </button>
                       {(c.status === 'INBOUND' || c.status === 'DISCHARGED') && (
                         <button
                           type="button"
                           onClick={() => onNavigate?.('/yard')}
-                          className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 inline-flex items-center gap-1"
+                          className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center gap-1"
                         >
                           <span>Assign Slot</span>
                           <ArrowRight className="w-3 h-3" />
@@ -394,14 +430,14 @@ export default function ContainerManagement({ onNavigate }) {
                         onClick={() => handleOpenStatusModal(c)}
                         className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
                       >
-                        Update Status
+                        Status
                       </button>
                       <button
                         onClick={() => handleViewHistory(c)}
                         className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 inline-flex items-center gap-1"
+                        title="Status Audit History"
                       >
                         <History className="w-3 h-3 text-slate-500" />
-                        <span>History</span>
                       </button>
                     </td>
                   </tr>
@@ -707,6 +743,223 @@ export default function ContainerManagement({ onNavigate }) {
             <div className="pt-3 border-t border-slate-200 flex justify-end">
               <button
                 onClick={() => setHistoryModal(null)}
+                className="px-4 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: 360° Container Tracking */}
+      {trackingModal && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-2xl w-full shadow-xl max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h4 className="text-sm font-semibold text-slate-900 font-mono">
+                    {trackingModal.container_number}
+                  </h4>
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${getStatusBadge(
+                      trackingData?.container?.status || trackingModal.status
+                    )}`}
+                  >
+                    {(trackingData?.container?.status || trackingModal.status).replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {trackingData?.container?.cargo_description || trackingModal.cargo_description || 'General Cargo'} ·{' '}
+                  {trackingModal.container_type} · {trackingModal.weight_tons}T
+                </p>
+              </div>
+              <button
+                onClick={() => setTrackingModal(null)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto py-4 space-y-5">
+              {trackingLoading ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Loading live tracking telemetry...
+                </div>
+              ) : trackingData ? (
+                <>
+                  {/* 5-Stage Lifecycle Stepper */}
+                  <div className="bg-slate-50 rounded-lg border border-slate-200 p-4">
+                    <div className="grid grid-cols-5 gap-2">
+                      {LIFECYCLE_STEPS.map((st, idx) => {
+                        const activeIdx = LIFECYCLE_STEPS.findIndex(
+                          (s) => s.key === trackingData.container.status
+                        );
+                        const isDone = idx <= activeIdx;
+                        return (
+                          <div key={st.key} className="text-center">
+                            <div
+                              className={`h-1.5 rounded-full mb-2 ${
+                                isDone ? 'bg-blue-600' : 'bg-slate-200'
+                              }`}
+                            />
+                            <div
+                              className={`text-[11px] font-medium ${
+                                idx === activeIdx
+                                  ? 'text-blue-700 font-semibold'
+                                  : isDone
+                                  ? 'text-slate-800'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {st.label}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Location & Custody Summary */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="p-3.5 rounded-lg border border-slate-200 bg-white">
+                      <div className="flex items-center gap-1.5 text-slate-500 font-medium mb-1">
+                        <Ship className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Carrier Vessel</span>
+                      </div>
+                      <div className="font-semibold text-slate-900">
+                        {trackingData.vessel?.vessel_name || 'Shore-side'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {trackingData.vessel
+                          ? `${trackingData.vessel.berth_number || 'Anchorage'} · ${trackingData.vessel.status}`
+                          : 'No vessel assigned'}
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-lg border border-slate-200 bg-white">
+                      <div className="flex items-center gap-1.5 text-slate-500 font-medium mb-1">
+                        <Grid className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Yard Position</span>
+                      </div>
+                      <div className="font-semibold font-mono text-slate-900">
+                        {trackingData.active_allocation?.slot_code || 'Not in Yard'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {trackingData.active_allocation?.yard_zone || 'No active slot allocation'}
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-lg border border-slate-200 bg-white">
+                      <div className="flex items-center gap-1.5 text-slate-500 font-medium mb-1">
+                        <Truck className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Gate Dispatch</span>
+                      </div>
+                      <div className="font-semibold font-mono text-slate-900">
+                        {trackingData.gate_transactions[0]?.truck_number || 'Pending'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {trackingData.gate_transactions[0]
+                          ? `${trackingData.gate_transactions[0].driver_name} · ${
+                              trackingData.gate_transactions[0].is_completed ? 'Departed' : 'At Gate'
+                            }`
+                          : 'No gate movement yet'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Yard & Gate History */}
+                  {(trackingData.allocation_history.length > 0 ||
+                    trackingData.gate_transactions.length > 0) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="border border-slate-200 rounded-lg p-3.5">
+                        <h5 className="font-semibold text-slate-800 mb-2">Yard Slot Movements</h5>
+                        {trackingData.allocation_history.length === 0 ? (
+                          <p className="text-[11px] text-slate-400">No yard allocations recorded.</p>
+                        ) : (
+                          <div className="space-y-2">
+                            {trackingData.allocation_history.map((a) => (
+                              <div
+                                key={a.id}
+                                className="flex items-center justify-between text-[11px] bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200/70"
+                              >
+                                <span className="font-mono font-semibold text-slate-900">
+                                  {a.slot_code}
+                                </span>
+                                <span className="text-slate-500">
+                                  {a.is_active ? 'Active' : 'Released'} ·{' '}
+                                  {new Date(a.allocated_at).toLocaleDateString()}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="border border-slate-200 rounded-lg p-3.5">
+                        <h5 className="font-semibold text-slate-800 mb-2">Gate Transactions</h5>
+                        {trackingData.gate_transactions.length === 0 ? (
+                          <p className="text-[11px] text-slate-400">No gate transactions recorded.</p>
+                        ) : (
+                          <div className="space-y-2">
+                            {trackingData.gate_transactions.map((g) => (
+                              <div
+                                key={g.id}
+                                className="flex items-center justify-between text-[11px] bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200/70"
+                              >
+                                <span className="font-mono font-semibold text-slate-900">
+                                  {g.truck_number}
+                                </span>
+                                <span className="text-slate-500">
+                                  {g.is_completed ? 'Exited' : 'Inside'} ·{' '}
+                                  {new Date(g.gate_in_at).toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Status Audit Trail */}
+                  <div>
+                    <h5 className="text-xs font-semibold text-slate-800 mb-3">
+                      Status Audit Trail
+                    </h5>
+                    <div className="relative border-l border-slate-200 ml-3 pl-5 space-y-3">
+                      {trackingData.status_history.map((hr) => (
+                        <div key={hr.id} className="relative text-xs">
+                          <div className="absolute -left-[25px] top-1.5 w-2.5 h-2.5 rounded-full bg-blue-600 ring-4 ring-white" />
+                          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200/80">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-900">
+                                {hr.previous_status
+                                  ? `${hr.previous_status.replace(/_/g, ' ')} → ${hr.new_status.replace(/_/g, ' ')}`
+                                  : `Registered: ${hr.new_status.replace(/_/g, ' ')}`}
+                              </span>
+                              <span className="text-[11px] text-slate-400 font-mono">
+                                {new Date(hr.changed_at).toLocaleString()}
+                              </span>
+                            </div>
+                            {hr.notes && <p className="text-[11px] text-slate-600 mt-1">{hr.notes}</p>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : null}
+            </div>
+
+            <div className="pt-3 border-t border-slate-200 flex justify-end">
+              <button
+                onClick={() => setTrackingModal(null)}
                 className="px-4 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 Close
