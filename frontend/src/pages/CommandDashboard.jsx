@@ -9,6 +9,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import api from '../api/client';
+import { API_ENDPOINTS } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
 
 export default function CommandDashboard() {
@@ -19,7 +20,7 @@ export default function CommandDashboard() {
   const fetchAnalytics = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/api/analytics/dashboard');
+      const res = await api.get(API_ENDPOINTS.ANALYTICS.DASHBOARD);
       setAnalytics(res.data);
     } catch (err) {
       toast.error('Failed to load terminal analytics');

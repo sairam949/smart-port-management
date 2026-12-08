@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import api from './api/client';
+import { API_ENDPOINTS } from './api/endpoints';
 import Login from './pages/Login';
 import RoleGuard from './components/RoleGuard';
 import AdminUserManagement from './pages/AdminUserManagement';
@@ -29,6 +31,7 @@ import CommandDashboard from './pages/CommandDashboard';
 const NAV_ITEMS = [
   {
     key: 'analytics',
+    path: '/dashboard',
     label: 'Command Center',
     subtitle: 'Executive KPIs, yard density, and pending dispatches',
     icon: BarChart3,
@@ -37,6 +40,7 @@ const NAV_ITEMS = [
   },
   {
     key: 'vessels',
+    path: '/vessels',
     label: 'Vessels & Berths',
     subtitle: 'Vessel arrival schedules and berth assignments',
     icon: Ship,
@@ -45,6 +49,7 @@ const NAV_ITEMS = [
   },
   {
     key: 'containers',
+    path: '/containers',
     label: 'Containers',
     subtitle: 'Cargo manifest tracking and status audit trail',
     icon: Package,
@@ -53,6 +58,7 @@ const NAV_ITEMS = [
   },
   {
     key: 'yard',
+    path: '/yard',
     label: 'Yard Allocation',
     subtitle: '2D terminal block grid and container slot assignments',
     icon: Grid,
@@ -61,6 +67,7 @@ const NAV_ITEMS = [
   },
   {
     key: 'gate',
+    path: '/gate',
     label: 'Gate Terminal',
     subtitle: 'Truck gate-in, clearance verification, and gate-out',
     icon: Truck,
@@ -69,6 +76,7 @@ const NAV_ITEMS = [
   },
   {
     key: 'admin_users',
+    path: '/users',
     label: 'User Directory',
     subtitle: 'Manage terminal personnel accounts and role access',
     icon: Users,
@@ -77,6 +85,7 @@ const NAV_ITEMS = [
   },
   {
     key: 'overview',
+    path: '/access',
     label: 'Access & Roles',
     subtitle: 'Current session permissions across terminal modules',
     icon: Shield,
@@ -85,9 +94,16 @@ const NAV_ITEMS = [
   },
 ];
 
+function getTabFromPath(pathname) {
+  const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+  const match = NAV_ITEMS.find((item) => item.path === clean);
+  return match ? match.key : null;
+}
+
 function MainDashboard() {
   const { user, hasAnyRole, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [systemStatus, setSystemStatus] = useState('checking');
 
   const getDefaultTab = (u) => {
     if (!u || !u.roles) return 'analytics';
@@ -97,13 +113,54 @@ function MainDashboard() {
     return 'analytics';
   };
 
-  const [activeTab, setActiveTab] = useState(() => getDefaultTab(user));
+  const [activeTab, setActiveTab] = useState(() => {
+    return getTabFromPath(window.location.pathname) || getDefaultTab(user);
+  });
 
+  // Sync browser URL on initial load, user login, and popstate (Back/Forward)
   useEffect(() => {
-    if (user) {
-      setActiveTab(getDefaultTab(user));
+    const syncUrlToTab = (tabKey, replace = false) => {
+      const target = NAV_ITEMS.find((i) => i.key === tabKey);
+      if (target && window.location.pathname !== target.path) {
+        if (replace) {
+          window.history.replaceState({ tab: tabKey }, '', target.path);
+        } else {
+          window.history.pushState({ tab: tabKey }, '', target.path);
+        }
+      }
+    };
+
+    const fromPath = getTabFromPath(window.location.pathname);
+    if (!fromPath) {
+      const fallback = getDefaultTab(user);
+      setActiveTab(fallback);
+      syncUrlToTab(fallback, true);
+    } else {
+      setActiveTab(fromPath);
     }
+
+    const handlePopState = () => {
+      const tab = getTabFromPath(window.location.pathname) || getDefaultTab(user);
+      setActiveTab(tab);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, [user?.email]);
+
+  // Check backend + PostgreSQL health
+  useEffect(() => {
+    const checkHealth = () => {
+      api
+        .get(API_ENDPOINTS.HEALTH)
+        .then((res) => {
+          setSystemStatus(res.data?.status === 'online' ? 'online' : 'degraded');
+        })
+        .catch(() => setSystemStatus('offline'));
+    };
+    checkHealth();
+    const timer = setInterval(checkHealth, 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   const currentNav = NAV_ITEMS.find((item) => item.key === activeTab) || NAV_ITEMS[0];
   const operationsItems = NAV_ITEMS.filter((i) => i.group === 'Operations' && hasAnyRole(i.roles));
@@ -112,6 +169,10 @@ function MainDashboard() {
   const handleSelectTab = (key) => {
     setActiveTab(key);
     setSidebarOpen(false);
+    const target = NAV_ITEMS.find((i) => i.key === key);
+    if (target && window.location.pathname !== target.path) {
+      window.history.pushState({ tab: key }, '', target.path);
+    }
   };
 
   const initials = (user?.full_name || 'U')
@@ -279,9 +340,23 @@ function MainDashboard() {
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span>Connected</span>
+            <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  systemStatus === 'online'
+                    ? 'bg-emerald-500'
+                    : systemStatus === 'checking'
+                    ? 'bg-amber-400'
+                    : 'bg-red-500'
+                }`}
+              />
+              <span>
+                {systemStatus === 'online'
+                  ? 'Connected'
+                  : systemStatus === 'checking'
+                  ? 'Checking...'
+                  : 'Degraded'}
+              </span>
             </div>
           </div>
         </header>
@@ -414,6 +489,14 @@ export default function App() {
 
 function AuthRouter() {
   const { user, token } = useAuth();
+
+  useEffect(() => {
+    if (!token || !user) {
+      if (window.location.pathname !== '/login') {
+        window.history.replaceState({}, '', '/login');
+      }
+    }
+  }, [token, user]);
 
   if (!token || !user) {
     return <Login />;

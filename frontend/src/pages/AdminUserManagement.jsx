@@ -1,11 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { UserPlus, CheckCircle2, XCircle, RefreshCw, X } from 'lucide-react';
 import api from '../api/client';
+import { API_ENDPOINTS } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
+import {
+  validatePersonName,
+  validateEmail,
+  validatePassword,
+  extractApiError,
+} from '../utils/validation';
 
 export default function AdminUserManagement() {
   const toast = useToast();
   const [users, setUsers] = useState([]);
+  const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -15,12 +23,17 @@ export default function AdminUserManagement() {
   const [password, setPassword] = useState('password123');
   const [selectedRole, setSelectedRole] = useState('OPERATIONS_OFFICER');
   const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/api/users');
-      setUsers(res.data);
+      const [usersRes, rolesRes] = await Promise.all([
+        api.get(API_ENDPOINTS.USERS.LIST),
+        api.get(API_ENDPOINTS.AUTH.ROLES).catch(() => ({ data: [] })),
+      ]);
+      setUsers(usersRes.data);
+      if (rolesRes.data?.length) setRoles(rolesRes.data);
     } catch (err) {
       toast.error('Failed to load user directory');
     } finally {
@@ -35,7 +48,7 @@ export default function AdminUserManagement() {
   const handleToggleStatus = async (user) => {
     try {
       const newStatus = !user.is_active;
-      await api.patch(`/api/users/${user.id}/status?is_active=${newStatus}`);
+      await api.patch(API_ENDPOINTS.USERS.UPDATE_STATUS(user.id, newStatus));
       setUsers(users.map((u) => (u.id === user.id ? { ...u, is_active: newStatus } : u)));
       toast.success(`${user.full_name} ${newStatus ? 'activated' : 'deactivated'}`);
     } catch (err) {
@@ -45,23 +58,34 @@ export default function AdminUserManagement() {
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
+    const errs = {
+      fullName: validatePersonName(fullName, 'Full name'),
+      email: validateEmail(email),
+      password: validatePassword(password, { minLength: 6 }),
+    };
+    if (errs.fullName || errs.email || errs.password) {
+      setFieldErrors(errs);
+      return;
+    }
+    setFieldErrors({});
     setCreating(true);
     setFormError(null);
     try {
-      await api.post('/api/users', {
-        full_name: fullName,
-        email,
+      await api.post(API_ENDPOINTS.USERS.CREATE, {
+        full_name: fullName.trim(),
+        email: email.trim().toLowerCase(),
         password,
         role_names: [selectedRole],
         is_active: true,
       });
-      toast.success(`Account created for ${fullName}`);
+      toast.success(`Account created for ${fullName.trim()}`);
       setShowModal(false);
       setFullName('');
       setEmail('');
+      setPassword('password123');
       fetchUsers();
     } catch (err) {
-      setFormError(err.response?.data?.detail || 'Error creating user');
+      setFormError(extractApiError(err, 'Error creating user'));
     } finally {
       setCreating(false);
     }
@@ -195,40 +219,64 @@ export default function AdminUserManagement() {
               </div>
             )}
 
-            <form onSubmit={handleCreateUser} className="space-y-3.5 text-xs">
+            <form onSubmit={handleCreateUser} className="space-y-3.5 text-xs" noValidate>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Full Name</label>
                 <input
                   type="text"
-                  required
+                  maxLength={100}
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    if (fieldErrors.fullName) setFieldErrors((p) => ({ ...p, fullName: null }));
+                  }}
                   placeholder="e.g. Captain James Cook"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
+                    fieldErrors.fullName ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  }`}
                 />
+                {fieldErrors.fullName && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.fullName}</p>
+                )}
               </div>
 
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Work Email</label>
                 <input
                   type="email"
-                  required
+                  maxLength={120}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: null }));
+                  }}
                   placeholder="cook@smartport.com"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
+                    fieldErrors.email ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  }`}
                 />
+                {fieldErrors.email && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.email}</p>
+                )}
               </div>
 
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Initial Password</label>
                 <input
                   type="password"
-                  required
+                  maxLength={128}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: null }));
+                  }}
+                  className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
+                    fieldErrors.password ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  }`}
                 />
+                {fieldErrors.password && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.password}</p>
+                )}
               </div>
 
               <div>
@@ -238,11 +286,21 @@ export default function AdminUserManagement() {
                   onChange={(e) => setSelectedRole(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
                 >
-                  <option value="ADMIN">Port Administrator</option>
-                  <option value="OPERATIONS_OFFICER">Operations Officer</option>
-                  <option value="YARD_OPERATOR">Yard Operator</option>
-                  <option value="GATE_OPERATOR">Gate Operator</option>
-                  <option value="OPERATIONS_MANAGER">Operations Manager</option>
+                  {roles.length > 0 ? (
+                    roles.map((r) => (
+                      <option key={r.id} value={r.role_name}>
+                        {r.role_name.replace(/_/g, ' ')}
+                      </option>
+                    ))
+                  ) : (
+                    <>
+                      <option value="ADMIN">Port Administrator</option>
+                      <option value="OPERATIONS_OFFICER">Operations Officer</option>
+                      <option value="YARD_OPERATOR">Yard Operator</option>
+                      <option value="GATE_OPERATOR">Gate Operator</option>
+                      <option value="OPERATIONS_MANAGER">Operations Manager</option>
+                    </>
+                  )}
                 </select>
               </div>
 

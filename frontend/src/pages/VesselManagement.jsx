@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Ship, Plus, Search, RefreshCw, Trash2, X } from 'lucide-react';
 import api from '../api/client';
+import { API_ENDPOINTS } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
+import { validateCode, validateTextLength, extractApiError } from '../utils/validation';
 
 export default function VesselManagement() {
   const toast = useToast();
@@ -18,6 +20,7 @@ export default function VesselManagement() {
   const [berthNumber, setBerthNumber] = useState('Berth 01');
   const [vesselStatus, setVesselStatus] = useState('SCHEDULED');
   const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
   const fetchVessels = async () => {
@@ -26,7 +29,7 @@ export default function VesselManagement() {
       const params = {};
       if (statusFilter) params.status = statusFilter;
       if (search) params.search = search;
-      const res = await api.get('/api/vessels', { params });
+      const res = await api.get(API_ENDPOINTS.VESSELS.LIST, { params });
       setVessels(res.data);
     } catch (err) {
       toast.error('Failed to load vessel schedules');
@@ -46,12 +49,21 @@ export default function VesselManagement() {
 
   const handleRegisterVessel = async (e) => {
     e.preventDefault();
+    const errs = {
+      vesselCode: validateCode(vesselCode, 'Vessel code', 3),
+      vesselName: validateTextLength(vesselName, { label: 'Vessel name', required: true, min: 2, max: 100 }),
+    };
+    if (errs.vesselCode || errs.vesselName) {
+      setFieldErrors(errs);
+      return;
+    }
+    setFieldErrors({});
     setSaving(true);
     setFormError(null);
     try {
-      await api.post('/api/vessels', {
-        vessel_code: vesselCode,
-        vessel_name: vesselName,
+      await api.post(API_ENDPOINTS.VESSELS.CREATE, {
+        vessel_code: vesselCode.trim().toUpperCase(),
+        vessel_name: vesselName.trim(),
         berth_number: berthNumber,
         status: vesselStatus,
       });
@@ -61,7 +73,7 @@ export default function VesselManagement() {
       toast.success('Vessel schedule registered');
       fetchVessels();
     } catch (err) {
-      setFormError(err.response?.data?.detail || 'Failed to register vessel');
+      setFormError(extractApiError(err, 'Failed to register vessel'));
     } finally {
       setSaving(false);
     }
@@ -70,7 +82,7 @@ export default function VesselManagement() {
   const handleUpdateStatus = async (newStatus) => {
     if (!statusUpdateModal) return;
     try {
-      await api.patch(`/api/vessels/${statusUpdateModal.id}`, { status: newStatus });
+      await api.patch(API_ENDPOINTS.VESSELS.UPDATE(statusUpdateModal.id), { status: newStatus });
       toast.success(`Vessel moved to ${newStatus}`);
       setStatusUpdateModal(null);
       fetchVessels();
@@ -82,7 +94,7 @@ export default function VesselManagement() {
   const confirmDeleteVessel = async () => {
     if (!deleteTarget) return;
     try {
-      const res = await api.delete(`/api/vessels/${deleteTarget.id}`);
+      const res = await api.delete(API_ENDPOINTS.VESSELS.DELETE(deleteTarget.id));
       toast.success(res.data.message || 'Vessel deleted');
       setDeleteTarget(null);
       fetchVessels();
@@ -260,29 +272,45 @@ export default function VesselManagement() {
               </div>
             )}
 
-            <form onSubmit={handleRegisterVessel} className="space-y-3.5 text-xs">
+            <form onSubmit={handleRegisterVessel} className="space-y-3.5 text-xs" noValidate>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Vessel Code</label>
                 <input
                   type="text"
-                  required
+                  maxLength={50}
                   value={vesselCode}
-                  onChange={(e) => setVesselCode(e.target.value)}
+                  onChange={(e) => {
+                    setVesselCode(e.target.value);
+                    if (fieldErrors.vesselCode) setFieldErrors((p) => ({ ...p, vesselCode: null }));
+                  }}
                   placeholder="e.g. V-HAPAG-ALB"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-maritime-sky/30 focus:border-maritime-sky"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
+                    fieldErrors.vesselCode ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
+                  }`}
                 />
+                {fieldErrors.vesselCode && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.vesselCode}</p>
+                )}
               </div>
 
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Vessel Name</label>
                 <input
                   type="text"
-                  required
+                  maxLength={100}
                   value={vesselName}
-                  onChange={(e) => setVesselName(e.target.value)}
+                  onChange={(e) => {
+                    setVesselName(e.target.value);
+                    if (fieldErrors.vesselName) setFieldErrors((p) => ({ ...p, vesselName: null }));
+                  }}
                   placeholder="e.g. Hapag-Lloyd Al-Jmeliyah"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30 focus:border-maritime-sky"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
+                    fieldErrors.vesselName ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
+                  }`}
                 />
+                {fieldErrors.vesselName && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.vesselName}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Search, History, RefreshCw, User, Ship, X } from 'lucide-react';
 import api from '../api/client';
+import { API_ENDPOINTS } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
+import {
+  validateCode,
+  validateWeightTons,
+  validateTextLength,
+  extractApiError,
+} from '../utils/validation';
 
 export default function ContainerManagement() {
   const toast = useToast();
@@ -23,6 +30,7 @@ export default function ContainerManagement() {
   const [weightTons, setWeightTons] = useState(20.0);
   const [cargoDesc, setCargoDesc] = useState('');
   const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
   const [targetStatus, setTargetStatus] = useState('DISCHARGED');
@@ -34,7 +42,7 @@ export default function ContainerManagement() {
       const params = {};
       if (statusFilter) params.status = statusFilter;
       if (search) params.search = search;
-      const res = await api.get('/api/containers', { params });
+      const res = await api.get(API_ENDPOINTS.CONTAINERS.LIST, { params });
       setContainers(res.data);
     } catch (err) {
       toast.error('Failed to load containers');
@@ -45,7 +53,7 @@ export default function ContainerManagement() {
 
   const fetchVessels = async () => {
     try {
-      const res = await api.get('/api/vessels');
+      const res = await api.get(API_ENDPOINTS.VESSELS.LIST);
       setVessels(res.data);
     } catch (err) {
       // Non-critical if user role cannot list vessels
@@ -64,15 +72,25 @@ export default function ContainerManagement() {
 
   const handleRegisterContainer = async (e) => {
     e.preventDefault();
+    const errs = {
+      containerNumber: validateCode(containerNumber, 'Container number', 4),
+      weightTons: validateWeightTons(weightTons),
+      cargoDesc: validateTextLength(cargoDesc, { label: 'Cargo description', required: false, max: 255 }),
+    };
+    if (errs.containerNumber || errs.weightTons || errs.cargoDesc) {
+      setFieldErrors(errs);
+      return;
+    }
+    setFieldErrors({});
     setSaving(true);
     setFormError(null);
     try {
-      await api.post('/api/containers', {
-        container_number: containerNumber,
+      await api.post(API_ENDPOINTS.CONTAINERS.CREATE, {
+        container_number: containerNumber.trim().toUpperCase(),
         vessel_id: vesselId || null,
         container_type: containerType,
         weight_tons: parseFloat(weightTons),
-        cargo_description: cargoDesc,
+        cargo_description: cargoDesc.trim() || null,
         status: 'INBOUND',
       });
       setShowRegisterModal(false);
@@ -81,7 +99,7 @@ export default function ContainerManagement() {
       toast.success('Container manifest registered');
       fetchContainers();
     } catch (err) {
-      setFormError(err.response?.data?.detail || 'Failed to register container');
+      setFormError(extractApiError(err, 'Failed to register container'));
     } finally {
       setSaving(false);
     }
@@ -97,7 +115,7 @@ export default function ContainerManagement() {
     e.preventDefault();
     if (!statusModal) return;
     try {
-      await api.patch(`/api/containers/${statusModal.id}/status`, {
+      await api.patch(API_ENDPOINTS.CONTAINERS.UPDATE_STATUS(statusModal.id), {
         new_status: targetStatus,
         notes: statusNotes || undefined,
       });
@@ -113,7 +131,7 @@ export default function ContainerManagement() {
     setHistoryModal(container);
     setHistoryLoading(true);
     try {
-      const res = await api.get(`/api/containers/${container.id}/history`);
+      const res = await api.get(API_ENDPOINTS.CONTAINERS.HISTORY(container.id));
       setHistoryRecords(res.data);
     } catch (err) {
       toast.error('Failed to load status history');
@@ -294,17 +312,25 @@ export default function ContainerManagement() {
               </div>
             )}
 
-            <form onSubmit={handleRegisterContainer} className="space-y-3.5 text-xs">
+            <form onSubmit={handleRegisterContainer} className="space-y-3.5 text-xs" noValidate>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Container Number</label>
                 <input
                   type="text"
-                  required
+                  maxLength={50}
                   value={containerNumber}
-                  onChange={(e) => setContainerNumber(e.target.value)}
+                  onChange={(e) => {
+                    setContainerNumber(e.target.value);
+                    if (fieldErrors.containerNumber) setFieldErrors((p) => ({ ...p, containerNumber: null }));
+                  }}
                   placeholder="e.g. MSCU-9928174"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-maritime-sky/30 focus:border-maritime-sky"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
+                    fieldErrors.containerNumber ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
+                  }`}
                 />
+                {fieldErrors.containerNumber && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.containerNumber}</p>
+                )}
               </div>
 
               <div>
@@ -342,11 +368,20 @@ export default function ContainerManagement() {
                   <input
                     type="number"
                     step="0.1"
-                    required
+                    min="0.1"
+                    max="100"
                     value={weightTons}
-                    onChange={(e) => setWeightTons(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                    onChange={(e) => {
+                      setWeightTons(e.target.value);
+                      if (fieldErrors.weightTons) setFieldErrors((p) => ({ ...p, weightTons: null }));
+                    }}
+                    className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
+                      fieldErrors.weightTons ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                    }`}
                   />
+                  {fieldErrors.weightTons && (
+                    <p className="mt-1 text-[11px] text-red-600">{fieldErrors.weightTons}</p>
+                  )}
                 </div>
               </div>
 
@@ -354,11 +389,20 @@ export default function ContainerManagement() {
                 <label className="block font-medium text-slate-700 mb-1">Cargo Description</label>
                 <input
                   type="text"
+                  maxLength={255}
                   value={cargoDesc}
-                  onChange={(e) => setCargoDesc(e.target.value)}
+                  onChange={(e) => {
+                    setCargoDesc(e.target.value);
+                    if (fieldErrors.cargoDesc) setFieldErrors((p) => ({ ...p, cargoDesc: null }));
+                  }}
                   placeholder="e.g. Telecommunication Equipment"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
+                    fieldErrors.cargoDesc ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  }`}
                 />
+                {fieldErrors.cargoDesc && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.cargoDesc}</p>
+                )}
               </div>
 
               <div className="pt-3 flex justify-end gap-2">

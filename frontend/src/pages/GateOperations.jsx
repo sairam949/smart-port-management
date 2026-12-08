@@ -7,11 +7,21 @@ import {
   LogIn,
 } from 'lucide-react';
 import api from '../api/client';
+import { API_ENDPOINTS } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
+import {
+  validateCode,
+  validateOptionalCode,
+  validatePersonName,
+  validateTextLength,
+  extractApiError,
+} from '../utils/validation';
 
 export default function GateOperations() {
   const toast = useToast();
   const [transactions, setTransactions] = useState([]);
+  const [trucks, setTrucks] = useState([]);
+  const [dwellInfo, setDwellInfo] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const [inTruckNum, setInTruckNum] = useState('');
@@ -20,6 +30,7 @@ export default function GateOperations() {
   const [inContainerNum, setInContainerNum] = useState('');
   const [inSubmitting, setInSubmitting] = useState(false);
   const [inError, setInError] = useState(null);
+  const [inFieldErrors, setInFieldErrors] = useState({});
 
   const [selectedTxId, setSelectedTxId] = useState('');
   const [outContainerNum, setOutContainerNum] = useState('');
@@ -27,12 +38,19 @@ export default function GateOperations() {
   const [validating, setValidating] = useState(false);
   const [outSubmitting, setOutSubmitting] = useState(false);
   const [outError, setOutError] = useState(null);
+  const [outFieldErrors, setOutFieldErrors] = useState({});
 
   const fetchGateData = async () => {
     setLoading(true);
     try {
-      const txRes = await api.get('/api/gate/transactions?limit=50');
+      const [txRes, trucksRes, dwellRes] = await Promise.all([
+        api.get(API_ENDPOINTS.GATE.TRANSACTIONS, { params: { limit: 50 } }),
+        api.get(API_ENDPOINTS.GATE.TRUCKS).catch(() => ({ data: [] })),
+        api.get(API_ENDPOINTS.MODELS.DWELL_PREDICTION).catch(() => ({ data: null })),
+      ]);
       setTransactions(txRes.data);
+      setTrucks(trucksRes.data || []);
+      setDwellInfo(dwellRes.data || null);
     } catch (err) {
       toast.error('Failed to load gate transactions');
     } finally {
@@ -48,23 +66,34 @@ export default function GateOperations() {
 
   const handleGateIn = async (e) => {
     e.preventDefault();
+    const errs = {
+      inTruckNum: validateCode(inTruckNum, 'Truck plate number', 3),
+      inDriverName: validatePersonName(inDriverName, 'Driver name'),
+      inCompany: validateTextLength(inCompany, { label: 'Carrier company', required: false, max: 100 }),
+      inContainerNum: validateOptionalCode(inContainerNum, 'Container number', 4),
+    };
+    if (errs.inTruckNum || errs.inDriverName || errs.inCompany || errs.inContainerNum) {
+      setInFieldErrors(errs);
+      return;
+    }
+    setInFieldErrors({});
     setInSubmitting(true);
     setInError(null);
     try {
-      await api.post('/api/gate/in', {
-        truck_number: inTruckNum,
-        driver_name: inDriverName,
-        company_name: inCompany || undefined,
-        container_number: inContainerNum || undefined,
+      await api.post(API_ENDPOINTS.GATE.GATE_IN, {
+        truck_number: inTruckNum.trim().toUpperCase(),
+        driver_name: inDriverName.trim(),
+        company_name: inCompany.trim() || undefined,
+        container_number: inContainerNum.trim().toUpperCase() || undefined,
       });
-      toast.success(`Gate-In recorded for ${inTruckNum.toUpperCase()}`);
+      toast.success(`Gate-In recorded for ${inTruckNum.trim().toUpperCase()}`);
       setInTruckNum('');
       setInDriverName('');
       setInCompany('');
       setInContainerNum('');
       fetchGateData();
     } catch (err) {
-      setInError(err.response?.data?.detail || 'Gate-In processing failed');
+      setInError(extractApiError(err, 'Gate-In processing failed'));
     } finally {
       setInSubmitting(false);
     }
@@ -84,15 +113,20 @@ export default function GateOperations() {
   };
 
   const triggerValidation = async (cNum) => {
-    if (!cNum) return;
+    const errMsg = validateCode(cNum, 'Container number', 4);
+    if (errMsg) {
+      setOutFieldErrors((p) => ({ ...p, outContainerNum: errMsg }));
+      return;
+    }
+    setOutFieldErrors((p) => ({ ...p, outContainerNum: null }));
     setValidating(true);
     setValidationResult(null);
     setOutError(null);
     try {
-      const res = await api.get(`/api/gate/validate-pickup/${cNum.trim().toUpperCase()}`);
+      const res = await api.get(API_ENDPOINTS.GATE.VALIDATE_PICKUP(cNum.trim().toUpperCase()));
       setValidationResult(res.data);
     } catch (err) {
-      setOutError(err.response?.data?.detail || 'Validation check failed');
+      setOutError(extractApiError(err, 'Validation check failed'));
     } finally {
       setValidating(false);
     }
@@ -100,13 +134,21 @@ export default function GateOperations() {
 
   const handleGateOut = async (e) => {
     e.preventDefault();
-    if (!selectedTxId) return;
+    const errs = {
+      selectedTxId: !selectedTxId ? 'Select an active vehicle inside the terminal.' : null,
+      outContainerNum: validateOptionalCode(outContainerNum, 'Container number', 4),
+    };
+    if (errs.selectedTxId || errs.outContainerNum) {
+      setOutFieldErrors(errs);
+      return;
+    }
+    setOutFieldErrors({});
     setOutSubmitting(true);
     setOutError(null);
     try {
-      await api.post('/api/gate/out', {
+      await api.post(API_ENDPOINTS.GATE.GATE_OUT, {
         transaction_id: selectedTxId,
-        container_number: outContainerNum || undefined,
+        container_number: outContainerNum.trim().toUpperCase() || undefined,
       });
       toast.success('Gate-Out completed and cargo released');
       setSelectedTxId('');
@@ -114,7 +156,7 @@ export default function GateOperations() {
       setValidationResult(null);
       fetchGateData();
     } catch (err) {
-      setOutError(err.response?.data?.detail || 'Gate-Out processing failed');
+      setOutError(extractApiError(err, 'Gate-Out processing failed'));
     } finally {
       setOutSubmitting(false);
     }
@@ -124,7 +166,7 @@ export default function GateOperations() {
     <div className="space-y-5">
       {/* KPI Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="grid grid-cols-3 gap-3 flex-1">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1">
           <div className="bg-white px-4 py-3 rounded-xl border border-slate-200">
             <span className="text-[11px] text-slate-500 font-medium block">Inside Terminal</span>
             <span className="text-xl font-semibold text-amber-600 tabular-nums">
@@ -141,6 +183,12 @@ export default function GateOperations() {
             <span className="text-[11px] text-slate-500 font-medium block">Completed Gate-Outs</span>
             <span className="text-xl font-semibold text-emerald-600 tabular-nums">
               {transactions.filter((t) => t.is_completed).length}
+            </span>
+          </div>
+          <div className="bg-white px-4 py-3 rounded-xl border border-slate-200">
+            <span className="text-[11px] text-slate-500 font-medium block">Est. Turnaround</span>
+            <span className="text-xl font-semibold text-slate-900 tabular-nums">
+              {dwellInfo?.predicted_gate_turnaround_mins ?? '—'}m
             </span>
           </div>
         </div>
@@ -175,19 +223,27 @@ export default function GateOperations() {
             </div>
           )}
 
-          <form onSubmit={handleGateIn} className="space-y-3.5 text-xs">
+          <form onSubmit={handleGateIn} className="space-y-3.5 text-xs" noValidate>
             <div>
               <label className="block font-medium text-slate-700 mb-1">
                 Truck Plate Number *
               </label>
               <input
                 type="text"
-                required
+                maxLength={50}
                 value={inTruckNum}
-                onChange={(e) => setInTruckNum(e.target.value)}
+                onChange={(e) => {
+                  setInTruckNum(e.target.value);
+                  if (inFieldErrors.inTruckNum) setInFieldErrors((p) => ({ ...p, inTruckNum: null }));
+                }}
                 placeholder="e.g. TRK-5520-NJ"
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
+                  inFieldErrors.inTruckNum ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                }`}
               />
+              {inFieldErrors.inTruckNum && (
+                <p className="mt-1 text-[11px] text-red-600">{inFieldErrors.inTruckNum}</p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -195,22 +251,39 @@ export default function GateOperations() {
                 <label className="block font-medium text-slate-700 mb-1">Driver Name *</label>
                 <input
                   type="text"
-                  required
+                  maxLength={100}
                   value={inDriverName}
-                  onChange={(e) => setInDriverName(e.target.value)}
+                  onChange={(e) => {
+                    setInDriverName(e.target.value);
+                    if (inFieldErrors.inDriverName) setInFieldErrors((p) => ({ ...p, inDriverName: null }));
+                  }}
                   placeholder="e.g. Samuel Green"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
+                    inFieldErrors.inDriverName ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  }`}
                 />
+                {inFieldErrors.inDriverName && (
+                  <p className="mt-1 text-[11px] text-red-600">{inFieldErrors.inDriverName}</p>
+                )}
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Carrier Company</label>
                 <input
                   type="text"
+                  maxLength={100}
                   value={inCompany}
-                  onChange={(e) => setInCompany(e.target.value)}
+                  onChange={(e) => {
+                    setInCompany(e.target.value);
+                    if (inFieldErrors.inCompany) setInFieldErrors((p) => ({ ...p, inCompany: null }));
+                  }}
                   placeholder="e.g. Apex Intermodal"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
+                    inFieldErrors.inCompany ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  }`}
                 />
+                {inFieldErrors.inCompany && (
+                  <p className="mt-1 text-[11px] text-red-600">{inFieldErrors.inCompany}</p>
+                )}
               </div>
             </div>
 
@@ -220,11 +293,20 @@ export default function GateOperations() {
               </label>
               <input
                 type="text"
+                maxLength={50}
                 value={inContainerNum}
-                onChange={(e) => setInContainerNum(e.target.value)}
+                onChange={(e) => {
+                  setInContainerNum(e.target.value);
+                  if (inFieldErrors.inContainerNum) setInFieldErrors((p) => ({ ...p, inContainerNum: null }));
+                }}
                 placeholder="e.g. MSCU-9021841"
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
+                  inFieldErrors.inContainerNum ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                }`}
               />
+              {inFieldErrors.inContainerNum && (
+                <p className="mt-1 text-[11px] text-red-600">{inFieldErrors.inContainerNum}</p>
+              )}
             </div>
 
             <button
@@ -256,16 +338,20 @@ export default function GateOperations() {
             </div>
           )}
 
-          <form onSubmit={handleGateOut} className="space-y-3.5 text-xs">
+          <form onSubmit={handleGateOut} className="space-y-3.5 text-xs" noValidate>
             <div>
               <label className="block font-medium text-slate-700 mb-1">
                 Active Vehicle Inside Terminal *
               </label>
               <select
                 value={selectedTxId}
-                onChange={(e) => handleSelectActiveTruck(e.target.value)}
-                required
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                onChange={(e) => {
+                  handleSelectActiveTruck(e.target.value);
+                  if (outFieldErrors.selectedTxId) setOutFieldErrors((p) => ({ ...p, selectedTxId: null }));
+                }}
+                className={`w-full px-3 py-2 rounded-lg border bg-white font-mono focus:outline-none focus:ring-2 ${
+                  outFieldErrors.selectedTxId ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                }`}
               >
                 <option value="">Select vehicle inside terminal...</option>
                 {activeInside.map((tx) => (
@@ -278,6 +364,9 @@ export default function GateOperations() {
                   </option>
                 ))}
               </select>
+              {outFieldErrors.selectedTxId && (
+                <p className="mt-1 text-[11px] text-red-600">{outFieldErrors.selectedTxId}</p>
+              )}
             </div>
 
             <div>
@@ -287,10 +376,16 @@ export default function GateOperations() {
               <div className="flex gap-2">
                 <input
                   type="text"
+                  maxLength={50}
                   value={outContainerNum}
-                  onChange={(e) => setOutContainerNum(e.target.value)}
+                  onChange={(e) => {
+                    setOutContainerNum(e.target.value);
+                    if (outFieldErrors.outContainerNum) setOutFieldErrors((p) => ({ ...p, outContainerNum: null }));
+                  }}
                   placeholder="e.g. MSCU-9021841"
-                  className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  className={`flex-1 px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
+                    outFieldErrors.outContainerNum ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  }`}
                 />
                 <button
                   type="button"
@@ -301,15 +396,17 @@ export default function GateOperations() {
                   {validating ? 'Checking...' : 'Verify'}
                 </button>
               </div>
+              {outFieldErrors.outContainerNum && (
+                <p className="mt-1 text-[11px] text-red-600">{outFieldErrors.outContainerNum}</p>
+              )}
             </div>
 
             {validationResult && (
               <div
-                className={`p-3 rounded-lg border text-xs ${
-                  validationResult.is_eligible
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-red-50 border-red-200 text-red-800'
-                }`}
+                className={`p-3 rounded-lg border text-xs ${validationResult.is_eligible
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-red-50 border-red-200 text-red-800'
+                  }`}
               >
                 <div className="flex items-center gap-1.5 font-semibold mb-1">
                   {validationResult.is_eligible ? (
@@ -397,10 +494,10 @@ export default function GateOperations() {
                     <td className="py-3.5 px-4 text-slate-600 tabular-nums">
                       {tx.gate_out_at
                         ? new Date(tx.gate_out_at).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            second: '2-digit',
-                          })
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        })
                         : '—'}
                     </td>
                     <td className="py-3.5 px-4 text-slate-700 font-medium tabular-nums">
@@ -408,11 +505,10 @@ export default function GateOperations() {
                     </td>
                     <td className="py-3.5 px-4 text-right">
                       <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-                          tx.is_completed
-                            ? 'bg-slate-100 text-slate-600 border-slate-200'
-                            : 'bg-amber-50 text-amber-700 border-amber-200'
-                        }`}
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${tx.is_completed
+                          ? 'bg-slate-100 text-slate-600 border-slate-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
                       >
                         {tx.is_completed ? 'Departed' : 'Inside Port'}
                       </span>

@@ -9,7 +9,9 @@ import {
   X,
 } from 'lucide-react';
 import api from '../api/client';
+import { API_ENDPOINTS } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
+import { validateCode, validateTextLength, extractApiError } from '../utils/validation';
 
 export default function YardManagement() {
   const toast = useToast();
@@ -33,16 +35,17 @@ export default function YardManagement() {
   const [newSlotCode, setNewSlotCode] = useState('');
   const [newSlotZone, setNewSlotZone] = useState('Zone A (Dry Cargo)');
   const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
   const fetchYardData = async () => {
     setLoading(true);
     try {
       const [slotsRes, summaryRes, containersRes, effRes] = await Promise.all([
-        api.get('/api/yard/slots'),
-        api.get('/api/yard/summary'),
-        api.get('/api/containers'),
-        api.get('/api/models/yard-efficiency').catch(() => ({ data: null })),
+        api.get(API_ENDPOINTS.YARD.SLOTS),
+        api.get(API_ENDPOINTS.YARD.SUMMARY),
+        api.get(API_ENDPOINTS.CONTAINERS.LIST),
+        api.get(API_ENDPOINTS.MODELS.YARD_EFFICIENCY).catch(() => ({ data: null })),
       ]);
       setSlots(slotsRes.data);
       setSummary(summaryRes.data);
@@ -78,7 +81,7 @@ export default function YardManagement() {
     setRecLoading(true);
     setRecommendations([]);
     try {
-      const res = await api.post('/api/models/recommend-slot', {
+      const res = await api.post(API_ENDPOINTS.MODELS.RECOMMEND_SLOT, {
         container_id: contId,
         top_k: 3,
       });
@@ -112,7 +115,7 @@ export default function YardManagement() {
     setSaving(true);
     setFormError(null);
     try {
-      await api.post('/api/yard/allocate', {
+      await api.post(API_ENDPOINTS.YARD.ALLOCATE, {
         container_id: selectedContainerId,
         yard_slot_id: allocateModal.id,
       });
@@ -129,14 +132,23 @@ export default function YardManagement() {
 
   const handleRelocate = async (e) => {
     e.preventDefault();
-    if (!relocateModal || !targetSlotId) return;
+    if (!relocateModal) return;
+    const errs = {
+      targetSlotId: !targetSlotId ? 'Destination slot is required.' : null,
+      relocateNotes: validateTextLength(relocateNotes, { label: 'Reason', required: false, max: 255 }),
+    };
+    if (errs.targetSlotId || errs.relocateNotes) {
+      setFieldErrors(errs);
+      return;
+    }
+    setFieldErrors({});
     setSaving(true);
     setFormError(null);
     try {
-      await api.post('/api/yard/relocate', {
+      await api.post(API_ENDPOINTS.YARD.RELOCATE, {
         container_id: relocateModal.current_container.id,
         target_slot_id: targetSlotId,
-        notes: relocateNotes || 'Operational restacking',
+        notes: relocateNotes.trim() || 'Operational restacking',
       });
       toast.success(`Relocated ${relocateModal.current_container.container_number}`);
       setRelocateModal(null);
@@ -144,7 +156,7 @@ export default function YardManagement() {
       setRelocateNotes('');
       fetchYardData();
     } catch (err) {
-      setFormError(err.response?.data?.detail || 'Relocation failed');
+      setFormError(extractApiError(err, 'Relocation failed'));
     } finally {
       setSaving(false);
     }
@@ -152,22 +164,41 @@ export default function YardManagement() {
 
   const handleCreateSlot = async (e) => {
     e.preventDefault();
+    const errs = {
+      newSlotCode: validateCode(newSlotCode, 'Slot code', 3),
+    };
+    if (errs.newSlotCode) {
+      setFieldErrors(errs);
+      return;
+    }
+    setFieldErrors({});
     setSaving(true);
     setFormError(null);
     try {
-      await api.post('/api/yard/slots', {
-        slot_code: newSlotCode,
+      await api.post(API_ENDPOINTS.YARD.CREATE_SLOT, {
+        slot_code: newSlotCode.trim().toUpperCase(),
         yard_zone: newSlotZone,
         is_active: true,
       });
-      toast.success(`Slot ${newSlotCode.toUpperCase()} created`);
+      toast.success(`Slot ${newSlotCode.trim().toUpperCase()} created`);
       setNewSlotModal(false);
       setNewSlotCode('');
       fetchYardData();
     } catch (err) {
-      setFormError(err.response?.data?.detail || 'Failed to create slot');
+      setFormError(extractApiError(err, 'Failed to create slot'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleReleaseSlot = async (slot) => {
+    if (!slot?.current_container?.id) return;
+    try {
+      await api.post(API_ENDPOINTS.YARD.RELEASE(slot.current_container.id));
+      toast.success(`Released slot ${slot.slot_code}`);
+      fetchYardData();
+    } catch (err) {
+      toast.error(extractApiError(err, 'Failed to release slot'));
     }
   };
 
@@ -230,19 +261,17 @@ export default function YardManagement() {
           <button
             key={z.yard_zone}
             onClick={() => setActiveZone(z.yard_zone)}
-            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors flex items-center gap-2 whitespace-nowrap border ${
-              activeZone === z.yard_zone
-                ? 'bg-maritime-navy border-maritime-navy text-white'
-                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-            }`}
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors flex items-center gap-2 whitespace-nowrap border ${activeZone === z.yard_zone
+              ? 'bg-maritime-navy border-maritime-navy text-white'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
           >
             <span>{z.yard_zone}</span>
             <span
-              className={`text-[11px] px-1.5 py-0.5 rounded tabular-nums ${
-                activeZone === z.yard_zone
-                  ? 'bg-white/15 text-white'
-                  : 'bg-slate-100 text-slate-600'
-              }`}
+              className={`text-[11px] px-1.5 py-0.5 rounded tabular-nums ${activeZone === z.yard_zone
+                ? 'bg-white/15 text-white'
+                : 'bg-slate-100 text-slate-600'
+                }`}
             >
               {z.occupied_slots}/{z.total_slots}
             </span>
@@ -285,10 +314,10 @@ export default function YardManagement() {
               return (
                 <div
                   key={s.id}
-                  className={`rounded-lg p-4 border transition-all flex flex-col justify-between ${
+                  className={`rounded-lg p-4 border transition-all flex flex-col justify-between bg-white ${
                     isOccupied
-                      ? 'bg-amber-50/40 border-amber-200'
-                      : 'bg-slate-50/60 border-slate-200 hover:border-maritime-sky'
+                      ? 'border-slate-200 border-l-[3px] border-l-amber-500 shadow-xs'
+                      : 'border-slate-200 hover:border-blue-400'
                   }`}
                 >
                   <div>
@@ -297,11 +326,10 @@ export default function YardManagement() {
                         {s.slot_code}
                       </span>
                       <span
-                        className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
-                          isOccupied
-                            ? 'bg-amber-100/80 text-amber-800 border-amber-200'
-                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        }`}
+                        className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${isOccupied
+                          ? 'bg-amber-100/80 text-amber-800 border-amber-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          }`}
                       >
                         {isOccupied ? 'Occupied' : 'Vacant'}
                       </span>
@@ -327,24 +355,33 @@ export default function YardManagement() {
                     )}
                   </div>
 
-                  <div className="pt-3 border-t border-slate-200/70 mt-2">
+                  <div className="pt-3 border-t border-slate-100 mt-2">
                     {isOccupied ? (
-                      <button
-                        onClick={() => {
-                          setFormError(null);
-                          setRelocateModal(s);
-                          setTargetSlotId('');
-                          setRelocateNotes('');
-                        }}
-                        className="w-full py-1.5 px-2.5 rounded-md bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-medium transition-colors flex items-center justify-center gap-1.5"
-                      >
-                        <ArrowRightLeft className="w-3 h-3 text-slate-500" />
-                        <span>Relocate</span>
-                      </button>
+                      <div className="flex gap-1.5">
+                        <button
+                          onClick={() => {
+                            setFormError(null);
+                            setRelocateModal(s);
+                            setTargetSlotId('');
+                            setRelocateNotes('');
+                          }}
+                          className="flex-1 py-1.5 px-2 rounded-md bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-medium transition-colors flex items-center justify-center gap-1"
+                        >
+                          <ArrowRightLeft className="w-3 h-3 text-slate-500" />
+                          <span>Relocate</span>
+                        </button>
+                        <button
+                          onClick={() => handleReleaseSlot(s)}
+                          className="py-1.5 px-2.5 rounded-md bg-white border border-slate-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-slate-600 text-[11px] font-medium transition-colors"
+                          title="Release slot"
+                        >
+                          Release
+                        </button>
+                      </div>
                     ) : (
                       <button
                         onClick={() => handleOpenAllocateModal(s)}
-                        className="w-full py-1.5 px-2.5 rounded-md bg-maritime-navy hover:bg-maritime-dark text-white text-[11px] font-medium transition-colors flex items-center justify-center gap-1"
+                        className="w-full py-1.5 px-2.5 rounded-md bg-white border border-slate-200 hover:bg-blue-600 hover:text-white hover:border-blue-600 text-slate-700 text-[11px] font-medium transition-colors flex items-center justify-center gap-1"
                       >
                         <Plus className="w-3 h-3" />
                         <span>Assign Container</span>
@@ -425,11 +462,10 @@ export default function YardManagement() {
                       return (
                         <div
                           key={rec.slot_id}
-                          className={`p-2.5 rounded-md border text-[11px] flex items-center justify-between ${
-                            isCurrentSlot
-                              ? 'bg-maritime-ice border-maritime-sky text-maritime-navy'
-                              : 'bg-white border-slate-200 text-slate-700'
-                          }`}
+                          className={`p-2.5 rounded-md border text-[11px] flex items-center justify-between ${isCurrentSlot
+                            ? 'bg-maritime-ice border-maritime-sky text-maritime-navy'
+                            : 'bg-white border-slate-200 text-slate-700'
+                            }`}
                         >
                           <div>
                             <div className="flex items-center gap-2">
@@ -588,17 +624,25 @@ export default function YardManagement() {
               </div>
             )}
 
-            <form onSubmit={handleCreateSlot} className="space-y-3.5 text-xs">
+            <form onSubmit={handleCreateSlot} className="space-y-3.5 text-xs" noValidate>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Slot Code</label>
                 <input
                   type="text"
-                  required
+                  maxLength={50}
                   value={newSlotCode}
-                  onChange={(e) => setNewSlotCode(e.target.value)}
+                  onChange={(e) => {
+                    setNewSlotCode(e.target.value);
+                    if (fieldErrors.newSlotCode) setFieldErrors((p) => ({ ...p, newSlotCode: null }));
+                  }}
                   placeholder="e.g. A-R04-S01"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
+                    fieldErrors.newSlotCode ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:ring-maritime-sky/30'
+                  }`}
                 />
+                {fieldErrors.newSlotCode && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.newSlotCode}</p>
+                )}
               </div>
 
               <div>

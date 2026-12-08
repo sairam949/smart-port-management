@@ -15,8 +15,8 @@ router = APIRouter(
 )
 
 class SlotRecommendationRequest(BaseModel):
-    container_id: str
-    top_k: Optional[int] = 3
+    container_id: str = Field(..., min_length=1, max_length=36)
+    top_k: Optional[int] = Field(3, ge=1, le=20)
 
 class SlotRecommendationResponse(BaseModel):
     slot_id: str

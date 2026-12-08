@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import api from '../api/client';
+import { API_ENDPOINTS } from '../api/endpoints';
 
 const AuthContext = createContext(null);
 
@@ -30,7 +31,7 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     if (token) {
-      api.get('/api/auth/me')
+      api.get(API_ENDPOINTS.AUTH.ME)
         .then((res) => {
           setUser(res.data);
           localStorage.setItem('smartport_user', JSON.stringify(res.data));
@@ -45,7 +46,7 @@ export const AuthProvider = ({ children }) => {
     setLoading(true);
     setError(null);
     try {
-      const response = await api.post('/api/auth/login', { email, password });
+      const response = await api.post(API_ENDPOINTS.AUTH.LOGIN, { email, password });
       const { access_token, user: userData } = response.data;
       
       setToken(access_token);

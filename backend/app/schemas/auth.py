@@ -1,28 +1,102 @@
 from datetime import datetime
+import re
 from typing import List, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+VALID_ROLES = {
+    "ADMIN",
+    "OPERATIONS_OFFICER",
+    "YARD_OPERATOR",
+    "GATE_OPERATOR",
+    "OPERATIONS_MANAGER",
+}
+NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z\s.'-]{1,99}$")
+
 
 class RoleBase(BaseModel):
     role_name: str
     description: Optional[str] = None
 
+
 class RoleResponse(RoleBase):
     model_config = ConfigDict(from_attributes=True)
     id: str
 
+
 class UserBase(BaseModel):
-    email: str = Field(..., description="User email address")
-    full_name: str
+    email: EmailStr = Field(..., description="User email address")
+    full_name: str = Field(..., min_length=2, max_length=100)
     is_active: bool = True
 
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, v: str) -> str:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
+
 class UserCreate(UserBase):
-    password: str = Field(..., min_length=6)
-    role_names: List[str] = Field(default_factory=lambda: ["OPERATIONS_OFFICER"])
+    password: str = Field(..., min_length=6, max_length=128)
+    role_names: List[str] = Field(default_factory=lambda: ["OPERATIONS_OFFICER"], min_length=1)
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Full name must be at least 2 characters.")
+        if not NAME_PATTERN.match(cleaned):
+            raise ValueError("Full name must start with a letter and contain only letters, spaces, '.', '-', or '''.")
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Password cannot be blank or whitespace only.")
+        return v
+
+    @field_validator("role_names")
+    @classmethod
+    def validate_roles(cls, v: List[str]) -> List[str]:
+        if not v:
+            raise ValueError("At least one role must be assigned.")
+        normalized = [r.strip().upper() for r in v if r and r.strip()]
+        invalid = [r for r in normalized if r not in VALID_ROLES]
+        if invalid:
+            raise ValueError(f"Invalid role(s): {', '.join(invalid)}")
+        return normalized
+
 
 class UserUpdate(BaseModel):
-    full_name: Optional[str] = None
+    full_name: Optional[str] = Field(None, min_length=2, max_length=100)
     is_active: Optional[bool] = None
     role_names: Optional[List[str]] = None
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_optional_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not NAME_PATTERN.match(cleaned):
+            raise ValueError("Full name must start with a letter and contain only valid name characters.")
+        return cleaned
+
+    @field_validator("role_names")
+    @classmethod
+    def validate_optional_roles(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is None:
+            return None
+        if not v:
+            raise ValueError("At least one role must be assigned.")
+        normalized = [r.strip().upper() for r in v if r and r.strip()]
+        invalid = [r for r in normalized if r not in VALID_ROLES]
+        if invalid:
+            raise ValueError(f"Invalid role(s): {', '.join(invalid)}")
+        return normalized
+
 
 class UserResponse(UserBase):
     model_config = ConfigDict(from_attributes=True)
@@ -30,14 +104,24 @@ class UserResponse(UserBase):
     roles: List[str] = []
     created_at: Optional[datetime] = None
 
+
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    email: EmailStr
+    password: str = Field(..., min_length=1, max_length=128)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_login_email(cls, v: str) -> str:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
 
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
 
 class TokenPayload(BaseModel):
     sub: Optional[str] = None
