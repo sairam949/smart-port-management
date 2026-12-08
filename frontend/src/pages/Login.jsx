@@ -16,7 +16,9 @@ import { useAuth } from '../context/AuthContext';
 import {
   validateEmail,
   validatePassword,
+  validateStrongPassword,
   validatePersonName,
+  getPasswordStrength,
 } from '../utils/validation';
 
 const QUICK_ACCOUNTS = [
@@ -52,6 +54,39 @@ export default function Login() {
     if (error) setError(null);
   };
 
+  const validateFieldLive = (field, value, currentMode = mode, currentPw = password) => {
+    switch (field) {
+      case 'fullName':
+        return validatePersonName(value, 'Full name');
+      case 'email':
+        return validateEmail(value);
+      case 'password':
+        return currentMode === 'register'
+          ? validateStrongPassword(value)
+          : validatePassword(value, { requiredOnly: true });
+      case 'confirmPassword':
+        return value !== currentPw ? 'Passwords do not match.' : null;
+      default:
+        return null;
+    }
+  };
+
+  const handleFieldChange = (field, value) => {
+    if (field === 'fullName') setFullName(value);
+    if (field === 'email') setEmail(value);
+    if (field === 'password') setPassword(value);
+    if (field === 'confirmPassword') setConfirmPassword(value);
+
+    const err = validateFieldLive(field, value, mode, field === 'password' ? value : password);
+    setFieldErrors((prev) => {
+      const next = { ...prev, [field]: err };
+      if (field === 'password' && mode === 'register' && confirmPassword) {
+        next.confirmPassword = confirmPassword !== value ? 'Passwords do not match.' : null;
+      }
+      return next;
+    });
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (mode === 'login') {
@@ -69,7 +104,7 @@ export default function Login() {
       const errs = {
         fullName: validatePersonName(fullName, 'Full name'),
         email: validateEmail(email),
-        password: validatePassword(password, { minLength: 6 }),
+        password: validateStrongPassword(password),
         confirmPassword:
           confirmPassword !== password ? 'Passwords do not match.' : null,
       };
@@ -81,6 +116,8 @@ export default function Login() {
       await registerAdmin(fullName.trim(), email.trim().toLowerCase(), password);
     }
   };
+
+  const pwStrength = getPasswordStrength(password);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row font-sans">
@@ -254,11 +291,8 @@ export default function Login() {
                   type="text"
                   maxLength={100}
                   value={fullName}
-                  onChange={(e) => {
-                    setFullName(e.target.value);
-                    if (fieldErrors.fullName)
-                      setFieldErrors((p) => ({ ...p, fullName: null }));
-                  }}
+                  onChange={(e) => handleFieldChange('fullName', e.target.value)}
+                  onBlur={(e) => handleFieldChange('fullName', e.target.value)}
                   placeholder="e.g. Captain James Cook"
                   className={`w-full px-3.5 py-2.5 rounded-lg border bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors ${
                     fieldErrors.fullName
@@ -280,10 +314,8 @@ export default function Login() {
                 type="email"
                 maxLength={120}
                 value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: null }));
-                }}
+                onChange={(e) => handleFieldChange('email', e.target.value)}
+                onBlur={(e) => handleFieldChange('email', e.target.value)}
                 placeholder="operator@smartport.com"
                 className={`w-full px-3.5 py-2.5 rounded-lg border bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors ${
                   fieldErrors.email
@@ -305,12 +337,9 @@ export default function Login() {
                   type={showPassword ? 'text' : 'password'}
                   maxLength={128}
                   value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (fieldErrors.password)
-                      setFieldErrors((p) => ({ ...p, password: null }));
-                  }}
-                  placeholder={mode === 'register' ? 'Minimum 6 characters' : 'Enter your password'}
+                  onChange={(e) => handleFieldChange('password', e.target.value)}
+                  onBlur={(e) => handleFieldChange('password', e.target.value)}
+                  placeholder={mode === 'register' ? 'Min 8 chars, upper, lower, number, symbol' : 'Enter your password'}
                   className={`w-full pl-3.5 pr-10 py-2.5 rounded-lg border bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors ${
                     fieldErrors.password
                       ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
@@ -329,6 +358,45 @@ export default function Login() {
               {fieldErrors.password && (
                 <p className="mt-1 text-[11px] text-red-600">{fieldErrors.password}</p>
               )}
+
+              {/* Live Password Strength Meter on Signup */}
+              {mode === 'register' && password.length > 0 && (
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-500">Password strength</span>
+                    <span className={`font-semibold ${pwStrength.textColor}`}>
+                      {pwStrength.label}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1">
+                    {[1, 2, 3, 4, 5].map((step) => (
+                      <div
+                        key={step}
+                        className={`h-1 rounded-full transition-colors ${
+                          pwStrength.score >= step ? pwStrength.color : 'bg-slate-200'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-500 pt-0.5">
+                    <span className={pwStrength.checks.length ? 'text-emerald-600 font-medium' : ''}>
+                      • 8+ chars
+                    </span>
+                    <span className={pwStrength.checks.upper ? 'text-emerald-600 font-medium' : ''}>
+                      • Uppercase
+                    </span>
+                    <span className={pwStrength.checks.lower ? 'text-emerald-600 font-medium' : ''}>
+                      • Lowercase
+                    </span>
+                    <span className={pwStrength.checks.number ? 'text-emerald-600 font-medium' : ''}>
+                      • Number
+                    </span>
+                    <span className={pwStrength.checks.special ? 'text-emerald-600 font-medium' : ''}>
+                      • Symbol
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
             {mode === 'register' && (
@@ -340,11 +408,8 @@ export default function Login() {
                   type={showPassword ? 'text' : 'password'}
                   maxLength={128}
                   value={confirmPassword}
-                  onChange={(e) => {
-                    setConfirmPassword(e.target.value);
-                    if (fieldErrors.confirmPassword)
-                      setFieldErrors((p) => ({ ...p, confirmPassword: null }));
-                  }}
+                  onChange={(e) => handleFieldChange('confirmPassword', e.target.value)}
+                  onBlur={(e) => handleFieldChange('confirmPassword', e.target.value)}
                   placeholder="Re-enter password"
                   className={`w-full px-3.5 py-2.5 rounded-lg border bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors ${
                     fieldErrors.confirmPassword

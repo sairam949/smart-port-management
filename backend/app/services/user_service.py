@@ -51,6 +51,7 @@ def create_user(db: Session, user_in: UserCreate, created_by: Optional[str] = No
     db_user = User(
         full_name=user_in.full_name,
         email=user_in.email.lower(),
+        employee_id=user_in.employee_id,
         password_hash=get_password_hash(user_in.password),
         is_active=user_in.is_active,
         created_by=created_by,

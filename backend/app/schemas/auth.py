@@ -26,6 +26,7 @@ class RoleResponse(RoleBase):
 class UserBase(BaseModel):
     email: EmailStr = Field(..., description="User email address")
     full_name: str = Field(..., min_length=2, max_length=100)
+    employee_id: Optional[str] = Field(None, max_length=50)
     is_active: bool = True
 
     @field_validator("email", mode="before")
@@ -39,6 +40,16 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     password: str = Field(..., min_length=6, max_length=128)
     role_names: List[str] = Field(default_factory=lambda: ["OPERATIONS_OFFICER"], min_length=1)
+
+    @field_validator("employee_id")
+    @classmethod
+    def clean_employee_id(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not v.strip():
+            return None
+        cleaned = v.strip().upper()
+        if not re.match(r"^[A-Z0-9-]{2,50}$", cleaned):
+            raise ValueError("Employee ID must be 2–50 characters using letters, numbers, or hyphens.")
+        return cleaned
 
     @field_validator("full_name")
     @classmethod
@@ -109,7 +120,7 @@ class UserResponse(UserBase):
 class AdminRegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=100)
     email: EmailStr
-    password: str = Field(..., min_length=6, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
 
     @field_validator("email", mode="before")
     @classmethod
@@ -133,6 +144,10 @@ class AdminRegisterRequest(BaseModel):
     def validate_admin_password(cls, v: str) -> str:
         if not v.strip():
             raise ValueError("Password cannot be blank or whitespace only.")
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters.")
+        if not re.search(r"[A-Z]", v) or not re.search(r"[a-z]", v) or not re.search(r"[0-9]", v) or not re.search(r"[^A-Za-z0-9]", v):
+            raise ValueError("Password must include uppercase, lowercase, number, and special character.")
         return v
 
 

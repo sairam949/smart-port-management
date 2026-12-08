@@ -8,6 +8,7 @@ import {
   validatePersonName,
   validateEmail,
   validatePassword,
+  validateOptionalEmployeeId,
   extractApiError,
 } from '../utils/validation';
 
@@ -24,6 +25,7 @@ export default function AdminUserManagement() {
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [employeeId, setEmployeeId] = useState('');
   const [password, setPassword] = useState('password123');
   const [selectedRole, setSelectedRole] = useState('OPERATIONS_OFFICER');
   const [formError, setFormError] = useState(null);
@@ -55,7 +57,8 @@ export default function AdminUserManagement() {
       const q = search.trim().toLowerCase();
       if (
         !u.full_name?.toLowerCase().includes(q) &&
-        !u.email?.toLowerCase().includes(q)
+        !u.email?.toLowerCase().includes(q) &&
+        !u.employee_id?.toLowerCase().includes(q)
       ) {
         return false;
       }
@@ -85,9 +88,10 @@ export default function AdminUserManagement() {
     const errs = {
       fullName: validatePersonName(fullName, 'Full name'),
       email: validateEmail(email),
+      employeeId: validateOptionalEmployeeId(employeeId),
       password: validatePassword(password, { minLength: 6 }),
     };
-    if (errs.fullName || errs.email || errs.password) {
+    if (errs.fullName || errs.email || errs.employeeId || errs.password) {
       setFieldErrors(errs);
       return;
     }
@@ -98,6 +102,7 @@ export default function AdminUserManagement() {
       await api.post(API_ENDPOINTS.USERS.CREATE, {
         full_name: fullName.trim(),
         email: email.trim().toLowerCase(),
+        employee_id: employeeId.trim().toUpperCase() || null,
         password,
         role_names: [selectedRole],
         is_active: true,
@@ -106,6 +111,7 @@ export default function AdminUserManagement() {
       setShowModal(false);
       setFullName('');
       setEmail('');
+      setEmployeeId('');
       setPassword('password123');
       fetchUsers();
     } catch (err) {
@@ -176,6 +182,7 @@ export default function AdminUserManagement() {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
               <tr>
+                <th className="py-3 px-4 font-medium">Employee ID</th>
                 <th className="py-3 px-4 font-medium">Name</th>
                 <th className="py-3 px-4 font-medium">Email</th>
                 <th className="py-3 px-4 font-medium">Role</th>
@@ -186,7 +193,7 @@ export default function AdminUserManagement() {
             <tbody className="divide-y divide-slate-100">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400">
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
                     No operators match the current filter.
                   </td>
                 </tr>
@@ -195,6 +202,9 @@ export default function AdminUserManagement() {
                   const isSelf = currentUser?.id === u.id;
                   return (
                     <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3.5 px-4 font-mono text-slate-600">
+                        {u.employee_id || '—'}
+                      </td>
                       <td className="py-3.5 px-4 font-semibold text-slate-900">
                         {u.full_name}
                         {isSelf && (
@@ -303,6 +313,31 @@ export default function AdminUserManagement() {
                 />
                 {fieldErrors.fullName && (
                   <p className="mt-1 text-[11px] text-red-600">{fieldErrors.fullName}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">
+                  Employee ID <span className="text-slate-400 font-normal">(Reference)</span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={50}
+                  value={employeeId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setEmployeeId(val);
+                    setFieldErrors((p) => ({ ...p, employeeId: validateOptionalEmployeeId(val) }));
+                  }}
+                  placeholder="e.g. EMP-1042"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
+                    fieldErrors.employeeId
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-slate-300 focus:ring-maritime-sky/30'
+                  }`}
+                />
+                {fieldErrors.employeeId && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.employeeId}</p>
                 )}
               </div>
 

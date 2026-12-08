@@ -21,6 +21,65 @@ export function validatePassword(value, { minLength = 6, requiredOnly = false } 
   return null;
 }
 
+export function getPasswordStrength(value = '') {
+  const v = value || '';
+  const checks = {
+    length: v.length >= 8,
+    upper: /[A-Z]/.test(v),
+    lower: /[a-z]/.test(v),
+    number: /[0-9]/.test(v),
+    special: /[^A-Za-z0-9]/.test(v),
+  };
+  const passed = Object.values(checks).filter(Boolean).length;
+  let label = 'Weak';
+  let color = 'bg-red-500';
+  let textColor = 'text-red-600';
+  if (passed >= 5) {
+    label = 'Strong';
+    color = 'bg-emerald-500';
+    textColor = 'text-emerald-600';
+  } else if (passed >= 4) {
+    label = 'Good';
+    color = 'bg-blue-500';
+    textColor = 'text-blue-600';
+  } else if (passed >= 3) {
+    label = 'Fair';
+    color = 'bg-amber-500';
+    textColor = 'text-amber-600';
+  }
+  return {
+    score: passed,
+    label,
+    color,
+    textColor,
+    checks,
+    isStrong: passed === 5,
+  };
+}
+
+export function validateStrongPassword(value) {
+  const v = value || '';
+  if (!v || !v.trim()) return 'Password is required.';
+  if (v.length > 128) return 'Password must be 128 characters or fewer.';
+  const { isStrong } = getPasswordStrength(v);
+  if (!isStrong) {
+    return 'Password must be 8+ chars with uppercase, lowercase, number, and special character.';
+  }
+  return null;
+}
+
+export function validateOptionalEmployeeId(value) {
+  const v = (value || '').trim();
+  if (!v) return null;
+  if (v.length < 2 || v.length > 50) {
+    return 'Employee ID must be between 2 and 50 characters.';
+  }
+  if (!/^[A-Za-z0-9-]{2,50}$/.test(v)) {
+    return 'Employee ID may only contain letters, numbers, and hyphens.';
+  }
+  return null;
+}
+
 export function validatePersonName(value, label = 'Full name') {
   const v = (value || '').trim();
   if (!v) return `${label} is required.`;
