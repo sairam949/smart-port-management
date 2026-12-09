@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Ship, Plus, Search, RefreshCw, Trash2, X, Anchor } from 'lucide-react';
+import { Ship, Plus, Search, RefreshCw, Trash2, X, Anchor, Pencil } from 'lucide-react';
 import api from '../api/client';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
@@ -15,6 +15,7 @@ export default function VesselManagement({ onNavigate }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [statusUpdateModal, setStatusUpdateModal] = useState(null);
+  const [editModal, setEditModal] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   const [vesselCode, setVesselCode] = useState('');
@@ -105,6 +106,53 @@ export default function VesselManagement({ onNavigate }) {
       fetchVessels();
     } catch (err) {
       toast.error(extractApiError(err, 'Failed to update vessel status'));
+    }
+  };
+
+  const toDateTimeLocal = (isoStr) => {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const handleOpenEditModal = (v) => {
+    setFormError(null);
+    setFieldErrors({});
+    setVesselName(v.vessel_name);
+    setBerthNumber(v.berth_number || 'Berth 01');
+    setEta(toDateTimeLocal(v.eta));
+    setEtd(toDateTimeLocal(v.etd));
+    setEditModal(v);
+  };
+
+  const handleSaveEditVessel = async (e) => {
+    e.preventDefault();
+    if (!editModal) return;
+    const errs = {
+      vesselName: validateTextLength(vesselName, { label: 'Vessel name', required: true, min: 2, max: 100 }),
+      etd: eta && etd && new Date(etd) < new Date(eta) ? 'ETD cannot be earlier than ETA.' : null,
+    };
+    if (errs.vesselName || errs.etd) {
+      setFieldErrors(errs);
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    try {
+      await api.patch(API_ENDPOINTS.VESSELS.UPDATE(editModal.id), {
+        vessel_name: vesselName.trim(),
+        berth_number: berthNumber,
+        eta: eta ? new Date(eta).toISOString() : undefined,
+        etd: etd ? new Date(etd).toISOString() : undefined,
+      });
+      toast.success('Vessel details updated');
+      setEditModal(null);
+      fetchVessels();
+    } catch (err) {
+      setFormError(extractApiError(err, 'Failed to update vessel'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -302,7 +350,14 @@ export default function VesselManagement({ onNavigate }) {
                         {v.status}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                      <button
+                        onClick={() => handleOpenEditModal(v)}
+                        className="p-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 inline-flex items-center align-middle"
+                        title="Edit Vessel Details"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         onClick={() => setStatusUpdateModal(v)}
                         className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
@@ -508,6 +563,106 @@ export default function VesselManagement({ onNavigate }) {
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Edit Vessel Details */}
+      {editModal && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900">Edit Vessel Details</h4>
+                <p className="text-xs text-slate-500 mt-0.5 font-mono">{editModal.vessel_code}</p>
+              </div>
+              <button
+                onClick={() => setEditModal(null)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {formError && (
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 p-2.5 rounded-lg mb-3">
+                {formError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEditVessel} className="space-y-3.5 text-xs" noValidate>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Vessel Name</label>
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={vesselName}
+                  onChange={(e) => setVesselName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                />
+                {fieldErrors.vesselName && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.vesselName}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Assigned Berth</label>
+                <select
+                  value={berthNumber}
+                  onChange={(e) => setBerthNumber(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                >
+                  <option value="Berth 01">Berth 01 (Deepwater)</option>
+                  <option value="Berth 02">Berth 02 (Container)</option>
+                  <option value="Berth 03">Berth 03 (Feeder)</option>
+                  <option value="Berth 04">Berth 04 (Bulk)</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">ETA</label>
+                  <input
+                    type="datetime-local"
+                    value={eta}
+                    onChange={(e) => setEta(e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">ETD</label>
+                  <input
+                    type="datetime-local"
+                    value={etd}
+                    onChange={(e) => {
+                      setEtd(e.target.value);
+                      if (fieldErrors.etd) setFieldErrors((p) => ({ ...p, etd: null }));
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  />
+                  {fieldErrors.etd && (
+                    <p className="mt-1 text-[11px] text-red-600">{fieldErrors.etd}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="pt-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditModal(null)}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium disabled:opacity-50"
+                >
+                  {saving ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

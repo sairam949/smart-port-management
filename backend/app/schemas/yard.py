@@ -30,6 +30,29 @@ class YardSlotCreate(YardSlotBase):
         return cleaned
 
 
+class YardZoneBulkCreate(BaseModel):
+    yard_zone: str = Field(..., min_length=2, max_length=60, json_schema_extra={"example": "Zone D (Export Buffer)"})
+    prefix: str = Field(..., min_length=1, max_length=10, json_schema_extra={"example": "D"})
+    rows: int = Field(2, ge=1, le=10)
+    slots_per_row: int = Field(4, ge=1, le=12)
+
+    @field_validator("yard_zone")
+    @classmethod
+    def clean_zone(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Zone name must be at least 2 characters.")
+        return cleaned
+
+    @field_validator("prefix")
+    @classmethod
+    def clean_prefix(cls, v: str) -> str:
+        cleaned = v.strip().upper()
+        if not re.match(r"^[A-Z0-9-]{1,10}$", cleaned):
+            raise ValueError("Block prefix must be 1–10 letters, numbers, or hyphens.")
+        return cleaned
+
+
 class CurrentContainerInfo(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str

@@ -6,6 +6,7 @@ from app.core.database import get_db
 from app.models.user import User
 from app.schemas.yard import (
     YardSlotCreate,
+    YardZoneBulkCreate,
     YardSlotResponse,
     AllocationRequest,
     RelocationRequest,
@@ -15,6 +16,9 @@ from app.schemas.yard import (
 from app.services.yard_service import (
     list_yard_slots,
     create_yard_slot,
+    create_yard_zone_bulk,
+    seed_yard_slots_for_workspace,
+    toggle_yard_slot_active,
     allocate_container_to_slot,
     relocate_container,
     release_container_slot,
@@ -71,6 +75,54 @@ def register_yard_slot(
         "current_container": None,
         "allocated_at": None
     }
+
+
+@router.patch("/slots/{slot_id}/status", response_model=YardSlotResponse)
+def set_yard_slot_status(
+    slot_id: str,
+    is_active: bool,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["ADMIN", "YARD_OPERATOR"])),
+):
+    """
+    Toggle yard slot active / maintenance status.
+    """
+    owner_id = get_workspace_owner_id(db, current_user)
+    return toggle_yard_slot_active(db, slot_id=slot_id, is_active=is_active, owner_id=owner_id)
+
+
+@router.post("/zones/bulk", status_code=status.HTTP_201_CREATED)
+def create_zone_slots_bulk(
+    zone_in: YardZoneBulkCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["ADMIN"])),
+):
+    """
+    Admin-only: Create a fixed block of yard slots for a physical location at once.
+    """
+    owner_id = get_workspace_owner_id(db, current_user)
+    created = create_yard_zone_bulk(
+        db,
+        yard_zone=zone_in.yard_zone,
+        prefix=zone_in.prefix,
+        rows=zone_in.rows,
+        slots_per_row=zone_in.slots_per_row,
+        owner_id=owner_id,
+    )
+    return {"created_slots": created, "yard_zone": zone_in.yard_zone}
+
+
+@router.post("/initialize-standard", status_code=status.HTTP_201_CREATED)
+def initialize_standard_yard(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["ADMIN"])),
+):
+    """
+    Admin-only: Provision the standard 28 fixed physical yard slots for this port workspace.
+    """
+    owner_id = get_workspace_owner_id(db, current_user)
+    created = seed_yard_slots_for_workspace(db, owner_id=owner_id)
+    return {"created_slots": created}
 
 @router.post("/allocate", response_model=AllocationResponse, status_code=status.HTTP_201_CREATED)
 def allocate_slot(

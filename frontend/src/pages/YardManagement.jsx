@@ -11,10 +11,13 @@ import {
 } from 'lucide-react';
 import api from '../api/client';
 import { API_ENDPOINTS } from '../api/endpoints';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { validateCode, validateTextLength, extractApiError } from '../utils/validation';
+import { validateTextLength, extractApiError } from '../utils/validation';
 
 export default function YardManagement() {
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('ADMIN');
   const toast = useToast();
   const [slots, setSlots] = useState([]);
   const [summary, setSummary] = useState(null);
@@ -36,8 +39,10 @@ export default function YardManagement() {
   const [selectedContainerId, setSelectedContainerId] = useState('');
   const [targetSlotId, setTargetSlotId] = useState('');
   const [relocateNotes, setRelocateNotes] = useState('');
-  const [newSlotCode, setNewSlotCode] = useState('');
-  const [newSlotZone, setNewSlotZone] = useState('Zone A (Dry Cargo)');
+  const [newZoneName, setNewZoneName] = useState('Zone D (Export Buffer)');
+  const [newZonePrefix, setNewZonePrefix] = useState('D');
+  const [newZoneRows, setNewZoneRows] = useState(2);
+  const [newZoneSlotsPerRow, setNewZoneSlotsPerRow] = useState(4);
   const [formError, setFormError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
@@ -87,7 +92,7 @@ export default function YardManagement() {
 
   const activeZoneMetric = summary?.zones?.find((z) => z.yard_zone === activeZone);
   const unallocatedContainers = containers.filter(
-    (c) => c.status === 'DISCHARGED' || c.status === 'INBOUND'
+    (c) => c.status === 'DISCHARGED'
   );
   const vacantSlots = slots.filter((s) => !s.is_occupied && s.is_active);
 
@@ -181,12 +186,15 @@ export default function YardManagement() {
     }
   };
 
-  const handleCreateSlot = async (e) => {
+  const handleCreateZoneBulk = async (e) => {
     e.preventDefault();
     const errs = {
-      newSlotCode: validateCode(newSlotCode, 'Slot code', 3),
+      newZoneName: validateTextLength(newZoneName, { label: 'Zone name', required: true, min: 2, max: 60 }),
+      newZonePrefix: !/^[A-Za-z0-9-]{1,10}$/.test((newZonePrefix || '').trim())
+        ? 'Prefix must be 1–10 letters, numbers, or hyphens.'
+        : null,
     };
-    if (errs.newSlotCode) {
+    if (errs.newZoneName || errs.newZonePrefix) {
       setFieldErrors(errs);
       return;
     }
@@ -194,17 +202,31 @@ export default function YardManagement() {
     setSaving(true);
     setFormError(null);
     try {
-      await api.post(API_ENDPOINTS.YARD.CREATE_SLOT, {
-        slot_code: newSlotCode.trim().toUpperCase(),
-        yard_zone: newSlotZone,
-        is_active: true,
+      const res = await api.post(API_ENDPOINTS.YARD.CREATE_ZONE_BULK, {
+        yard_zone: newZoneName.trim(),
+        prefix: newZonePrefix.trim().toUpperCase(),
+        rows: Number(newZoneRows),
+        slots_per_row: Number(newZoneSlotsPerRow),
       });
-      toast.success(`Slot ${newSlotCode.trim().toUpperCase()} created`);
+      toast.success(`Created ${res.data.created_slots} fixed slots in ${res.data.yard_zone}`);
       setNewSlotModal(false);
-      setNewSlotCode('');
+      setActiveZone(res.data.yard_zone);
       fetchYardData();
     } catch (err) {
-      setFormError(extractApiError(err, 'Failed to create slot'));
+      setFormError(extractApiError(err, 'Failed to configure yard zone'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleInitStandardYard = async () => {
+    setSaving(true);
+    try {
+      const res = await api.post(API_ENDPOINTS.YARD.INIT_STANDARD);
+      toast.success(`Provisioned ${res.data.created_slots} standard fixed yard slots`);
+      fetchYardData();
+    } catch (err) {
+      toast.error(extractApiError(err, 'Failed to initialize standard yard'));
     } finally {
       setSaving(false);
     }
@@ -219,6 +241,21 @@ export default function YardManagement() {
       fetchYardData();
     } catch (err) {
       toast.error(extractApiError(err, 'Failed to release slot'));
+    }
+  };
+
+  const handleToggleSlotMaintenance = async (slot) => {
+    try {
+      const nextActive = !slot.is_active;
+      await api.patch(API_ENDPOINTS.YARD.TOGGLE_SLOT_STATUS(slot.id, nextActive));
+      toast.success(
+        nextActive
+          ? `Slot ${slot.slot_code} activated`
+          : `Slot ${slot.slot_code} marked under maintenance`
+      );
+      fetchYardData();
+    } catch (err) {
+      toast.error(extractApiError(err, 'Failed to update slot status'));
     }
   };
 
@@ -262,17 +299,29 @@ export default function YardManagement() {
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
-          <button
-            onClick={() => {
-              setFormError(null);
-              setFieldErrors({});
-              setNewSlotModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors shadow-xs"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Yard Slot</span>
-          </button>
+          {isAdmin && (summary?.total_slots || 0) < 28 && (
+            <button
+              type="button"
+              onClick={handleInitStandardYard}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors"
+            >
+              <span>Provision Standard Yard</span>
+            </button>
+          )}
+          {isAdmin && (
+            <button
+              onClick={() => {
+                setFormError(null);
+                setFieldErrors({});
+                setNewSlotModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Yard Location</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -374,17 +423,23 @@ export default function YardManagement() {
                       </span>
                       <span
                         className={`inline-flex items-center gap-1.5 text-[10px] font-medium px-2 py-0.5 rounded-full border ${
-                          isOccupied
+                          !s.is_active
+                            ? 'bg-slate-100 text-slate-600 border-slate-200'
+                            : isOccupied
                             ? 'bg-amber-50 text-amber-700 border-amber-200'
                             : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         }`}
                       >
                         <span
                           className={`w-1.5 h-1.5 rounded-full ${
-                            isOccupied ? 'bg-amber-500' : 'bg-emerald-500'
+                            !s.is_active
+                              ? 'bg-slate-400'
+                              : isOccupied
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500'
                           }`}
                         />
-                        {isOccupied ? 'Occupied' : 'Vacant'}
+                        {!s.is_active ? 'Maintenance' : isOccupied ? 'Occupied' : 'Vacant'}
                       </span>
                     </div>
 
@@ -403,7 +458,7 @@ export default function YardManagement() {
                       </div>
                     ) : (
                       <div className="my-4 text-center py-1 text-[11px] text-slate-400">
-                        Available slot
+                        {s.is_active ? 'Available slot' : 'Slot under maintenance'}
                       </div>
                     )}
                   </div>
@@ -433,13 +488,28 @@ export default function YardManagement() {
                         </button>
                       </div>
                     ) : (
-                      <button
-                        onClick={() => handleOpenAllocateModal(s)}
-                        className="w-full py-1.5 px-2.5 rounded-md bg-white border border-slate-200 hover:bg-blue-600 hover:text-white hover:border-blue-600 text-slate-700 text-[11px] font-medium transition-colors flex items-center justify-center gap-1"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>Assign Container</span>
-                      </button>
+                      <div className="flex gap-1.5">
+                        <button
+                          onClick={() => handleOpenAllocateModal(s)}
+                          disabled={!s.is_active}
+                          className="flex-1 py-1.5 px-2 rounded-md bg-white border border-slate-200 hover:bg-blue-600 hover:text-white hover:border-blue-600 text-slate-700 text-[11px] font-medium transition-colors flex items-center justify-center gap-1 disabled:opacity-40 disabled:pointer-events-none"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Assign</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSlotMaintenance(s)}
+                          className={`py-1.5 px-2 rounded-md border text-[11px] font-medium transition-colors ${
+                            s.is_active
+                              ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                          }`}
+                          title={s.is_active ? 'Mark under maintenance' : 'Re-activate slot'}
+                        >
+                          {s.is_active ? 'Maint.' : 'Activate'}
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -477,7 +547,7 @@ export default function YardManagement() {
             {unallocatedContainers.length === 0 ? (
               <div className="py-6 text-center text-xs text-slate-500">
                 <AlertCircle className="w-6 h-6 mx-auto text-amber-500 mb-2" />
-                No unallocated inbound or discharged containers available.
+                No unallocated discharged containers available.
               </div>
             ) : (
               <form onSubmit={handleAllocate} className="space-y-4 text-xs">
@@ -701,15 +771,15 @@ export default function YardManagement() {
         </div>
       )}
 
-      {/* Modal: Add Yard Slot */}
-      {newSlotModal && (
+      {/* Modal: Configure Yard Location (Admin Only Bulk Fixed Slots) */}
+      {newSlotModal && isAdmin && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md w-full shadow-xl">
             <div className="flex items-start justify-between mb-4">
               <div>
-                <h4 className="text-sm font-semibold text-slate-900">Create Storage Slot</h4>
+                <h4 className="text-sm font-semibold text-slate-900">Configure Yard Location</h4>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Define a new slot coordinate in the terminal yard.
+                  Create fixed storage slots for a terminal zone at once.
                 </p>
               </div>
               <button
@@ -726,41 +796,83 @@ export default function YardManagement() {
               </div>
             )}
 
-            <form onSubmit={handleCreateSlot} className="space-y-3.5 text-xs" noValidate>
+            <form onSubmit={handleCreateZoneBulk} className="space-y-3.5 text-xs" noValidate>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Slot Code</label>
+                <label className="block font-medium text-slate-700 mb-1">Location / Zone Name</label>
                 <input
                   type="text"
-                  maxLength={50}
-                  value={newSlotCode}
+                  maxLength={60}
+                  value={newZoneName}
                   onChange={(e) => {
-                    setNewSlotCode(e.target.value);
-                    if (fieldErrors.newSlotCode)
-                      setFieldErrors((p) => ({ ...p, newSlotCode: null }));
+                    setNewZoneName(e.target.value);
+                    if (fieldErrors.newZoneName)
+                      setFieldErrors((p) => ({ ...p, newZoneName: null }));
                   }}
-                  placeholder="e.g. A-R04-S01"
-                  className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
-                    fieldErrors.newSlotCode
+                  placeholder="e.g. Zone D (Export Buffer)"
+                  className={`w-full px-3 py-2 rounded-lg border bg-white focus:outline-none focus:ring-2 ${
+                    fieldErrors.newZoneName
                       ? 'border-red-400 focus:ring-red-200'
                       : 'border-slate-300 focus:ring-maritime-sky/30'
                   }`}
                 />
-                {fieldErrors.newSlotCode && (
-                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.newSlotCode}</p>
+                {fieldErrors.newZoneName && (
+                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.newZoneName}</p>
                 )}
               </div>
 
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">Yard Zone</label>
-                <select
-                  value={newSlotZone}
-                  onChange={(e) => setNewSlotZone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
-                >
-                  <option value="Zone A (Dry Cargo)">Zone A (Dry Cargo)</option>
-                  <option value="Zone B (Reefer Cold-chain)">Zone B (Reefer Cold-chain)</option>
-                  <option value="Zone C (Hazmat / Special)">Zone C (Hazmat / Special)</option>
-                </select>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Block Prefix</label>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={newZonePrefix}
+                    onChange={(e) => {
+                      setNewZonePrefix(e.target.value);
+                      if (fieldErrors.newZonePrefix)
+                        setFieldErrors((p) => ({ ...p, newZonePrefix: null }));
+                    }}
+                    placeholder="D"
+                    className={`w-full px-3 py-2 rounded-lg border bg-white font-mono uppercase focus:outline-none focus:ring-2 ${
+                      fieldErrors.newZonePrefix
+                        ? 'border-red-400 focus:ring-red-200'
+                        : 'border-slate-300 focus:ring-maritime-sky/30'
+                    }`}
+                  />
+                  {fieldErrors.newZonePrefix && (
+                    <p className="mt-1 text-[11px] text-red-600">{fieldErrors.newZonePrefix}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Rows</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="10"
+                    value={newZoneRows}
+                    onChange={(e) => setNewZoneRows(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Slots / Row</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="12"
+                    value={newZoneSlotsPerRow}
+                    onChange={(e) => setNewZoneSlotsPerRow(Math.max(1, Math.min(12, Number(e.target.value) || 1)))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+                Creates <strong className="text-slate-900">{Number(newZoneRows) * Number(newZoneSlotsPerRow)} fixed slots</strong>{' '}
+                (<span className="font-mono">{(newZonePrefix || 'X').toUpperCase()}-R01-S01</span> to{' '}
+                <span className="font-mono">
+                  {(newZonePrefix || 'X').toUpperCase()}-R{String(newZoneRows).padStart(2, '0')}-S{String(newZoneSlotsPerRow).padStart(2, '0')}
+                </span>).
               </div>
 
               <div className="pt-3 flex justify-end gap-2">
@@ -776,7 +888,7 @@ export default function YardManagement() {
                   disabled={saving}
                   className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium disabled:opacity-50"
                 >
-                  {saving ? 'Creating...' : 'Create Slot'}
+                  {saving ? 'Provisioning...' : 'Create Location Slots'}
                 </button>
               </div>
             </form>

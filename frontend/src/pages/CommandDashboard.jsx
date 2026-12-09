@@ -9,10 +9,14 @@ import {
   RefreshCw,
   ArrowRight,
   FileSpreadsheet,
+  Search,
+  MapPin,
+  X,
 } from 'lucide-react';
 import api from '../api/client';
 import { API_ENDPOINTS } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
+import { validateCode, extractApiError } from '../utils/validation';
 
 export default function CommandDashboard({ onNavigate }) {
   const toast = useToast();
@@ -20,6 +24,9 @@ export default function CommandDashboard({ onNavigate }) {
   const [loading, setLoading] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
+  const [quickTrackNum, setQuickTrackNum] = useState('');
+  const [quickTrackData, setQuickTrackData] = useState(null);
+  const [quickTracking, setQuickTracking] = useState(false);
 
   const fetchAnalytics = async () => {
     setLoading(true);
@@ -88,6 +95,26 @@ export default function CommandDashboard({ onNavigate }) {
     toast.success('Pending pickups CSV exported');
   };
 
+  const handleQuickTrack = async (e) => {
+    e.preventDefault();
+    const errMsg = validateCode(quickTrackNum, 'Container number', 4);
+    if (errMsg) {
+      toast.error(errMsg);
+      return;
+    }
+    setQuickTracking(true);
+    try {
+      const res = await api.get(
+        API_ENDPOINTS.CONTAINERS.TRACK_BY_NUMBER(quickTrackNum.trim().toUpperCase())
+      );
+      setQuickTrackData(res.data);
+    } catch (err) {
+      toast.error(extractApiError(err, 'Container not found'));
+    } finally {
+      setQuickTracking(false);
+    }
+  };
+
   const kpis = analytics?.kpis;
 
   const getStatusBarColor = (status) => {
@@ -120,6 +147,27 @@ export default function CommandDashboard({ onNavigate }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <form onSubmit={handleQuickTrack} className="flex items-center gap-1.5">
+            <div className="relative w-44">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                maxLength={50}
+                value={quickTrackNum}
+                onChange={(e) => setQuickTrackNum(e.target.value)}
+                placeholder="Track container #"
+                className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-maritime-sky/30"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={quickTracking}
+              className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium disabled:opacity-50"
+            >
+              {quickTracking ? '...' : 'Track'}
+            </button>
+          </form>
+
           <button
             type="button"
             onClick={() => setAutoRefresh((v) => !v)}
@@ -409,6 +457,84 @@ export default function CommandDashboard({ onNavigate }) {
           </table>
         </div>
       </div>
+
+      {/* Quick Container Track Result Modal */}
+      {quickTrackData && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-lg w-full shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900 font-mono">
+                  {quickTrackData.container.container_number}
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {quickTrackData.container.cargo_description || 'General Cargo'} ·{' '}
+                  {quickTrackData.container.container_type} · {quickTrackData.container.weight_tons}T
+                </p>
+              </div>
+              <button
+                onClick={() => setQuickTrackData(null)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="py-4 space-y-3 text-xs">
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                  <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                  Current Location
+                </span>
+                <span className="font-semibold text-slate-900">
+                  {quickTrackData.container.current_location}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="p-3 rounded-lg border border-slate-200">
+                  <span className="text-[11px] text-slate-500 block">Status</span>
+                  <span className="font-semibold text-slate-900">
+                    {quickTrackData.container.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg border border-slate-200">
+                  <span className="text-[11px] text-slate-500 block">Vessel</span>
+                  <span className="font-semibold text-slate-900">
+                    {quickTrackData.vessel?.vessel_name || 'Shore-side'}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg border border-slate-200">
+                  <span className="text-[11px] text-slate-500 block">Yard Slot</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {quickTrackData.active_allocation?.slot_code || '—'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-200 flex justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickTrackData(null);
+                  onNavigate?.('/containers');
+                }}
+                className="text-xs font-medium text-blue-600 hover:underline"
+              >
+                View full manifest →
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickTrackData(null)}
+                className="px-4 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

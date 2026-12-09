@@ -14,6 +14,13 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
+  const updateProfile = async (payload) => {
+    const response = await api.patch(API_ENDPOINTS.AUTH.UPDATE_ME, payload);
+    setUser(response.data);
+    localStorage.setItem('smartport_user', JSON.stringify(response.data));
+    return response.data;
+  };
+
   const logout = () => {
     setToken(null);
     setUser(null);
@@ -64,13 +71,14 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const registerAdmin = async (fullName, email, password) => {
+  const registerAdmin = async (fullName, email, password, employeeId = '') => {
     setLoading(true);
     setError(null);
     try {
       const response = await api.post(API_ENDPOINTS.AUTH.REGISTER_ADMIN, {
         full_name: fullName,
         email,
+        employee_id: employeeId || null,
         password,
       });
       const { access_token, user: userData } = response.data;
@@ -102,7 +110,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, error, login, registerAdmin, logout, hasRole, hasAnyRole, setError }}>
+    <AuthContext.Provider value={{ user, token, loading, error, login, registerAdmin, updateProfile, logout, hasRole, hasAnyRole, setError }}>
       {children}
     </AuthContext.Provider>
   );

@@ -119,8 +119,19 @@ class UserResponse(UserBase):
 
 class AdminRegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=100)
+    employee_id: Optional[str] = Field(None, max_length=50)
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("employee_id")
+    @classmethod
+    def clean_admin_employee_id(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not v.strip():
+            return None
+        cleaned = v.strip().upper()
+        if not re.match(r"^[A-Z0-9-]{2,50}$", cleaned):
+            raise ValueError("Employee ID must be 2–50 characters using letters, numbers, or hyphens.")
+        return cleaned
 
     @field_validator("email", mode="before")
     @classmethod
@@ -173,3 +184,28 @@ class TokenPayload(BaseModel):
     sub: Optional[str] = None
     roles: List[str] = []
     exp: Optional[int] = None
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=100)
+    current_password: Optional[str] = Field(None, max_length=128)
+    new_password: Optional[str] = Field(None, min_length=6, max_length=128)
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_profile_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if len(cleaned) < 2 or not NAME_PATTERN.match(cleaned):
+            raise ValueError("Full name must start with a letter and contain only valid name characters.")
+        return cleaned
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_pw(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        if not v.strip():
+            raise ValueError("New password cannot be blank.")
+        return v

@@ -6,6 +6,7 @@ from app.core.database import get_db
 from app.models.user import User
 from app.schemas.container import (
     ContainerCreate, 
+    ContainerUpdate,
     ContainerResponse, 
     ContainerStatusUpdate, 
     StatusHistoryResponse,
@@ -15,6 +16,7 @@ from app.services.container_service import (
     list_containers,
     get_container_by_id,
     create_container,
+    update_container_details,
     update_container_status,
     get_container_history,
     get_container_tracking,
@@ -67,6 +69,25 @@ def register_container_manifest(
     """
     owner_id = get_workspace_owner_id(db, current_user)
     return create_container(db, container_in=container_in, user_id=current_user.id, owner_id=owner_id)
+
+
+@router.patch("/{container_id}", response_model=ContainerResponse)
+def edit_container_manifest(
+    container_id: str,
+    container_update: ContainerUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Update container vessel assignment, type, weight, or cargo description.
+    """
+    owner_id = get_workspace_owner_id(db, current_user)
+    return update_container_details(
+        db,
+        container_id=container_id,
+        container_update=container_update,
+        owner_id=owner_id,
+    )
 
 @router.patch("/{container_id}/status", response_model=ContainerResponse)
 def change_container_status(

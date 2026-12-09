@@ -155,6 +155,29 @@ def update_user_status(
     db.refresh(user)
     return user
 
+
+def update_my_profile(
+    db: Session,
+    current_user: User,
+    full_name: Optional[str] = None,
+    current_password: Optional[str] = None,
+    new_password: Optional[str] = None,
+) -> User:
+    if full_name:
+        current_user.full_name = full_name.strip()
+
+    if new_password:
+        if not current_password or not verify_password(current_password, current_user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Current password is incorrect.",
+            )
+        current_user.password_hash = get_password_hash(new_password)
+
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+
 def seed_default_roles_and_users(db: Session):
     """
     Auto-seed default system roles and quick demo users for each persona.

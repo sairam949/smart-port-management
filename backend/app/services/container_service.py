@@ -8,7 +8,7 @@ from app.models.vessel import Vessel
 from app.models.yard import ContainerAllocation, YardSlot
 from app.models.gate import GateTransaction
 from app.models.user import User
-from app.schemas.container import ContainerCreate, ContainerStatusUpdate
+from app.schemas.container import ContainerCreate, ContainerUpdate, ContainerStatusUpdate
 
 VALID_CONTAINER_STATUSES = [
     "INBOUND",           # En route on vessel
@@ -123,6 +123,27 @@ def create_container(db: Session, container_in: ContainerCreate, user_id: Option
         notes="Initial container registration manifest",
     )
     db.add(history_entry)
+    db.commit()
+    db.refresh(container)
+    _enrich_container_location(db, container)
+    return container
+
+
+def update_container_details(
+    db: Session,
+    container_id: str,
+    container_update: ContainerUpdate,
+    owner_id: Optional[str] = None,
+) -> Container:
+    container = get_container_by_id(db, container_id, owner_id=owner_id)
+    if not container:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Container not found")
+
+    update_data = container_update.model_dump(exclude_unset=True)
+    for field, val in update_data.items():
+        setattr(container, field, val)
+
+    container.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(container)
     _enrich_container_location(db, container)

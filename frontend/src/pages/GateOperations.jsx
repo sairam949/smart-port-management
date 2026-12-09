@@ -6,6 +6,7 @@ import {
   LogOut,
   LogIn,
   Search,
+  FileSpreadsheet,
 } from 'lucide-react';
 import api from '../api/client';
 import { API_ENDPOINTS } from '../api/endpoints';
@@ -27,6 +28,7 @@ export default function GateOperations() {
   const [loading, setLoading] = useState(true);
   const [logSearch, setLogSearch] = useState('');
   const [logFilter, setLogFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('all');
 
   const [inTruckNum, setInTruckNum] = useState('');
   const [inDriverName, setInDriverName] = useState('');
@@ -83,6 +85,10 @@ export default function GateOperations() {
   const filteredTransactions = transactions.filter((tx) => {
     if (logFilter === 'active' && tx.is_completed) return false;
     if (logFilter === 'departed' && !tx.is_completed) return false;
+    if (dateFilter === 'today') {
+      const todayStr = new Date().toDateString();
+      if (new Date(tx.gate_in_at).toDateString() !== todayStr) return false;
+    }
     if (logSearch.trim()) {
       const q = logSearch.trim().toLowerCase();
       const hit =
@@ -93,6 +99,36 @@ export default function GateOperations() {
     }
     return true;
   });
+
+  const handleExportGateCsv = () => {
+    if (!filteredTransactions.length) {
+      toast.info('No gate transactions to export');
+      return;
+    }
+    const headers = ['Truck', 'Driver', 'Container', 'Gate-In', 'Gate-Out', 'Dwell (mins)', 'Status'];
+    const lines = [
+      headers.join(','),
+      ...filteredTransactions.map((tx) =>
+        [
+          tx.truck_number,
+          `"${(tx.driver_name || '').replace(/"/g, '""')}"`,
+          tx.container_number,
+          new Date(tx.gate_in_at).toISOString(),
+          tx.gate_out_at ? new Date(tx.gate_out_at).toISOString() : '',
+          tx.dwell_minutes ?? '',
+          tx.is_completed ? 'Departed' : 'Inside Port',
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gate-activity-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('Gate activity report exported');
+  };
 
   const handleTruckPlateChange = (val) => {
     setInTruckNum(val);
@@ -546,8 +582,8 @@ export default function GateOperations() {
             <h3 className="text-sm font-semibold text-slate-900">Gate Movement Log</h3>
             <p className="text-xs text-slate-500">Latest 50 terminal gate transactions</p>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="relative w-48">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-44">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -558,6 +594,14 @@ export default function GateOperations() {
               />
             </div>
             <select
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700"
+            >
+              <option value="all">All Dates</option>
+              <option value="today">Today</option>
+            </select>
+            <select
               value={logFilter}
               onChange={(e) => setLogFilter(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700"
@@ -566,6 +610,14 @@ export default function GateOperations() {
               <option value="active">Inside Port</option>
               <option value="departed">Departed</option>
             </select>
+            <button
+              type="button"
+              onClick={handleExportGateCsv}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
+              <span>Export CSV</span>
+            </button>
           </div>
         </div>
 

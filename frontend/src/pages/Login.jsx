@@ -18,6 +18,7 @@ import {
   validatePassword,
   validateStrongPassword,
   validatePersonName,
+  validateOptionalEmployeeId,
   getPasswordStrength,
 } from '../utils/validation';
 
@@ -34,6 +35,7 @@ export default function Login() {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
 
   const [fullName, setFullName] = useState('');
+  const [employeeId, setEmployeeId] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -58,6 +60,8 @@ export default function Login() {
     switch (field) {
       case 'fullName':
         return validatePersonName(value, 'Full name');
+      case 'employeeId':
+        return validateOptionalEmployeeId(value);
       case 'email':
         return validateEmail(value);
       case 'password':
@@ -73,6 +77,7 @@ export default function Login() {
 
   const handleFieldChange = (field, value) => {
     if (field === 'fullName') setFullName(value);
+    if (field === 'employeeId') setEmployeeId(value);
     if (field === 'email') setEmail(value);
     if (field === 'password') setPassword(value);
     if (field === 'confirmPassword') setConfirmPassword(value);
@@ -103,17 +108,23 @@ export default function Login() {
     } else {
       const errs = {
         fullName: validatePersonName(fullName, 'Full name'),
+        employeeId: validateOptionalEmployeeId(employeeId),
         email: validateEmail(email),
         password: validateStrongPassword(password),
         confirmPassword:
           confirmPassword !== password ? 'Passwords do not match.' : null,
       };
-      if (errs.fullName || errs.email || errs.password || errs.confirmPassword) {
+      if (errs.fullName || errs.employeeId || errs.email || errs.password || errs.confirmPassword) {
         setFieldErrors(errs);
         return;
       }
       setFieldErrors({});
-      await registerAdmin(fullName.trim(), email.trim().toLowerCase(), password);
+      await registerAdmin(
+        fullName.trim(),
+        email.trim().toLowerCase(),
+        password,
+        employeeId.trim().toUpperCase()
+      );
     }
   };
 
@@ -122,98 +133,81 @@ export default function Login() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row font-sans">
       {/* Left Maritime Operations Showcase Panel */}
-      <div className="hidden lg:flex lg:w-[48%] bg-maritime-sidebar text-white flex-col justify-between p-12 relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-br from-[#0B1526] via-[#0F1E36] to-[#09111E]" />
-        <div
-          className="absolute inset-0 opacity-[0.06]"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, #94a3b8 1px, transparent 1px), linear-gradient(to bottom, #94a3b8 1px, transparent 1px)',
-            backgroundSize: '40px 40px',
-          }}
-        />
-        {/* Subtle Harbor Crane Silhouette */}
-        <svg
-          viewBox="0 0 600 220"
-          className="absolute bottom-0 left-0 right-0 w-full opacity-[0.09] pointer-events-none"
-          fill="none"
-        >
-          <path
-            d="M0 190 H600 M60 190 V65 L170 45 M60 65 L120 190 M115 60 V190 M220 190 V75 L330 55 M220 75 L280 190 M390 190 V135 H470 V190 M485 190 V150 H555 V190"
-            stroke="#93C5FD"
-            strokeWidth="2.5"
-          />
-          <rect x="405" y="115" width="45" height="20" stroke="#93C5FD" strokeWidth="2" />
-          <rect x="500" y="130" width="38" height="20" stroke="#93C5FD" strokeWidth="2" />
-        </svg>
+      <div className="hidden lg:flex lg:w-[46%] bg-[#0B1526] text-white flex-col justify-between p-12 relative overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-br from-[#0B1526] via-[#0F1E36] to-[#08101E]" />
+        <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-blue-600/10 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-32 -left-24 w-96 h-96 rounded-full bg-sky-500/10 blur-3xl pointer-events-none" />
 
         {/* Top Brand */}
-        <div className="relative z-10 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/25">
-              <Anchor className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <span className="text-base font-semibold tracking-tight block leading-none">
-                Smart Port
-              </span>
-              <span className="text-[11px] text-slate-400 tracking-wider uppercase">
-                Terminal Operations
-              </span>
-            </div>
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/25">
+            <Anchor className="w-5 h-5 text-white" />
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] text-slate-300">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            Harbor Network Online
-          </span>
+          <div>
+            <span className="text-base font-semibold tracking-tight block leading-none">
+              Smart Port
+            </span>
+            <span className="text-[11px] text-slate-400 tracking-wider uppercase">
+              Terminal Operations
+            </span>
+          </div>
         </div>
 
-        {/* Center Hero + Live Operations Preview Card */}
-        <div className="relative z-10 max-w-lg space-y-6 my-auto">
+        {/* Center Hero + Clean Operational Highlights */}
+        <div className="relative z-10 max-w-md space-y-8 my-auto">
           <div className="space-y-3">
             <h1 className="text-3xl xl:text-4xl font-semibold tracking-tight leading-tight text-white">
-              Precision control for maritime terminals.
+              Maritime terminal operations, unified.
             </h1>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Orchestrate vessel berthing, real-time container tracking, yard block
-              allocation, and gate clearance from a unified command workspace.
+              Coordinate vessel berthing, container tracking, yard slot allocation,
+              and truck gate clearance from a single operational workspace.
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 pt-2">
-            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 backdrop-blur-xs">
-              <div className="flex items-center justify-between text-slate-400 text-[11px] mb-1.5">
-                <span>Berths</span>
-                <Ship className="w-3.5 h-3.5 text-blue-400" />
+          <div className="space-y-3 border-t border-white/10 pt-6">
+            <div className="flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                <Ship className="w-4 h-4 text-blue-400" />
               </div>
-              <div className="text-base font-semibold text-white">4 Deepwater</div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Live ETA/ETD</div>
+              <div>
+                <div className="text-sm font-medium text-white">Berth & Vessel Control</div>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  Manage arrival schedules, berth assignments, and port call stages.
+                </div>
+              </div>
             </div>
 
-            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 backdrop-blur-xs">
-              <div className="flex items-center justify-between text-slate-400 text-[11px] mb-1.5">
-                <span>Yard Grid</span>
-                <Grid className="w-3.5 h-3.5 text-amber-400" />
+            <div className="flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                <Grid className="w-4 h-4 text-amber-400" />
               </div>
-              <div className="text-base font-semibold text-white">3 Zones</div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Dry, Reefer, Hazmat</div>
+              <div>
+                <div className="text-sm font-medium text-white">Yard & Container Visibility</div>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  Track every container location across dry, reefer, and hazmat blocks.
+                </div>
+              </div>
             </div>
 
-            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 backdrop-blur-xs">
-              <div className="flex items-center justify-between text-slate-400 text-[11px] mb-1.5">
-                <span>Gate Desk</span>
-                <Truck className="w-3.5 h-3.5 text-emerald-400" />
+            <div className="flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                <Truck className="w-4 h-4 text-emerald-400" />
               </div>
-              <div className="text-base font-semibold text-white">24/7 Gate</div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Clearance Verified</div>
+              <div>
+                <div className="text-sm font-medium text-white">Automated Gate Clearance</div>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  Verify cargo release eligibility before authorizing terminal exit.
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Bottom Footer */}
         <div className="relative z-10 flex items-center justify-between text-xs text-slate-400 border-t border-white/10 pt-5">
-          <span>Role-Based Access Control</span>
-          <span>PostgreSQL Persistent Telemetry</span>
+          <span>Smart Port Operations</span>
+          <span>Harbor Command & Logistics</span>
         </div>
       </div>
 
@@ -283,27 +277,51 @@ export default function Login() {
             )}
 
             {mode === 'register' && (
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  maxLength={100}
-                  value={fullName}
-                  onChange={(e) => handleFieldChange('fullName', e.target.value)}
-                  onBlur={(e) => handleFieldChange('fullName', e.target.value)}
-                  placeholder="e.g. Captain James Cook"
-                  className={`w-full px-3.5 py-2.5 rounded-lg border bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors ${
-                    fieldErrors.fullName
-                      ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
-                      : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
-                  }`}
-                />
-                {fieldErrors.fullName && (
-                  <p className="mt-1 text-[11px] text-red-600">{fieldErrors.fullName}</p>
-                )}
-              </div>
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={fullName}
+                    onChange={(e) => handleFieldChange('fullName', e.target.value)}
+                    onBlur={(e) => handleFieldChange('fullName', e.target.value)}
+                    placeholder="e.g. Captain James Cook"
+                    className={`w-full px-3.5 py-2.5 rounded-lg border bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                      fieldErrors.fullName
+                        ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
+                        : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
+                    }`}
+                  />
+                  {fieldErrors.fullName && (
+                    <p className="mt-1 text-[11px] text-red-600">{fieldErrors.fullName}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Employee ID <span className="text-slate-400 font-normal">(Reference)</span>
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={50}
+                    value={employeeId}
+                    onChange={(e) => handleFieldChange('employeeId', e.target.value)}
+                    onBlur={(e) => handleFieldChange('employeeId', e.target.value)}
+                    placeholder="e.g. EMP-1001"
+                    className={`w-full px-3.5 py-2.5 rounded-lg border bg-white font-mono uppercase text-sm text-slate-900 placeholder:text-slate-400 placeholder:normal-case focus:outline-none focus:ring-2 transition-colors ${
+                      fieldErrors.employeeId
+                        ? 'border-red-400 focus:ring-red-200 focus:border-red-500'
+                        : 'border-slate-300 focus:ring-maritime-sky/30 focus:border-maritime-sky'
+                    }`}
+                  />
+                  {fieldErrors.employeeId && (
+                    <p className="mt-1 text-[11px] text-red-600">{fieldErrors.employeeId}</p>
+                  )}
+                </div>
+              </>
             )}
 
             <div>

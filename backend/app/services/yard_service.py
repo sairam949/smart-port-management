@@ -87,6 +87,114 @@ def create_yard_slot(db: Session, slot_in: YardSlotCreate, owner_id: Optional[st
     db.refresh(slot)
     return slot
 
+
+def create_yard_zone_bulk(
+    db: Session,
+    yard_zone: str,
+    prefix: str,
+    rows: int,
+    slots_per_row: int,
+    owner_id: Optional[str] = None,
+) -> int:
+    created = 0
+    for r in range(1, rows + 1):
+        for s in range(1, slots_per_row + 1):
+            slot_code = f"{prefix.upper()}-R{r:02d}-S{s:02d}"
+            existing = (
+                db.query(YardSlot)
+                .filter(YardSlot.slot_code == slot_code, _yard_owner_filter(owner_id))
+                .first()
+            )
+            if not existing:
+                db.add(
+                    YardSlot(
+                        owner_id=owner_id,
+                        slot_code=slot_code,
+                        yard_zone=yard_zone.strip(),
+                        is_active=True,
+                    )
+                )
+                created += 1
+    if created == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"All slots for prefix '{prefix.upper()}' already exist in this yard.",
+        )
+    db.commit()
+    return created
+
+
+def seed_yard_slots_for_workspace(db: Session, owner_id: Optional[str] = None) -> int:
+    """
+    Provisions the standard 28 fixed physical yard slots (Zone A, B, C) for a port workspace.
+    """
+    zones_config = [
+        {"zone": "Zone A (Dry Cargo)", "prefix": "A", "rows": 3, "slots": 4},
+        {"zone": "Zone B (Reefer Cold-chain)", "prefix": "B", "rows": 2, "slots": 4},
+        {"zone": "Zone C (Hazmat / Special)", "prefix": "C", "rows": 2, "slots": 4},
+    ]
+    created = 0
+    for zc in zones_config:
+        for r in range(1, zc["rows"] + 1):
+            for s in range(1, zc["slots"] + 1):
+                slot_code = f"{zc['prefix']}-R{r:02d}-S{s:02d}"
+                existing = (
+                    db.query(YardSlot)
+                    .filter(YardSlot.slot_code == slot_code, _yard_owner_filter(owner_id))
+                    .first()
+                )
+                if not existing:
+                    db.add(
+                        YardSlot(
+                            owner_id=owner_id,
+                            slot_code=slot_code,
+                            yard_zone=zc["zone"],
+                            is_active=True,
+                        )
+                    )
+                    created += 1
+    if created:
+        db.commit()
+    return created
+
+
+def toggle_yard_slot_active(
+    db: Session,
+    slot_id: str,
+    is_active: bool,
+    owner_id: Optional[str] = None,
+) -> dict:
+    slot = db.query(YardSlot).filter(YardSlot.id == slot_id, _yard_owner_filter(owner_id)).first()
+    if not slot:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Yard Slot not found")
+
+    active_alloc = get_active_allocation_by_slot(db, slot.id)
+    if not is_active and active_alloc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot mark slot '{slot.slot_code}' under maintenance while occupied by '{active_alloc.container.container_number}'.",
+        )
+
+    slot.is_active = is_active
+    db.commit()
+    db.refresh(slot)
+    return {
+        "id": slot.id,
+        "slot_code": slot.slot_code,
+        "yard_zone": slot.yard_zone,
+        "is_active": slot.is_active,
+        "created_at": slot.created_at,
+        "is_occupied": active_alloc is not None,
+        "allocated_at": active_alloc.allocated_at if active_alloc else None,
+        "current_container": {
+            "id": active_alloc.container.id,
+            "container_number": active_alloc.container.container_number,
+            "container_type": active_alloc.container.container_type,
+            "weight_tons": active_alloc.container.weight_tons,
+            "status": active_alloc.container.status,
+        } if active_alloc and active_alloc.container else None,
+    }
+
 def allocate_container_to_slot(
     db: Session, 
     container_id: str, 
@@ -128,7 +236,14 @@ def allocate_container_to_slot(
             detail=f"Business Rule 11 Violation: Container '{container.container_number}' is already allocated to slot '{active_container_alloc.yard_slot.slot_code}'. Use relocation to transfer slots.",
         )
 
-    # 5. Create Allocation
+    # 5. Require DISCHARGED status before assigning a yard slot
+    if container.status != "DISCHARGED":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Container '{container.container_number}' must be in DISCHARGED status before assigning a yard slot (current status: {container.status}).",
+        )
+
+    # 6. Create Allocation
     now = datetime.now(timezone.utc)
     allocation = ContainerAllocation(
         container_id=container_id,
@@ -139,20 +254,19 @@ def allocate_container_to_slot(
     )
     db.add(allocation)
 
-    # 6. Update container status to IN_YARD if it was INBOUND or DISCHARGED
-    if container.status in ["INBOUND", "DISCHARGED"]:
-        prev = container.status
-        container.status = "IN_YARD"
-        container.updated_at = now
-        # Rule 9 History Log
-        db.add(ContainerStatusHistory(
-            container_id=container.id,
-            changed_by=user_id,
-            previous_status=prev,
-            new_status="IN_YARD",
-            changed_at=now,
-            notes=f"Allocated to yard slot {slot.slot_code}",
-        ))
+    # 7. Update container status from DISCHARGED to IN_YARD
+    prev = container.status
+    container.status = "IN_YARD"
+    container.updated_at = now
+    # Rule 9 History Log
+    db.add(ContainerStatusHistory(
+        container_id=container.id,
+        changed_by=user_id,
+        previous_status=prev,
+        new_status="IN_YARD",
+        changed_at=now,
+        notes=f"Allocated to yard slot {slot.slot_code}",
+    ))
 
     db.commit()
     db.refresh(allocation)
@@ -231,16 +345,34 @@ def relocate_container(
     db.refresh(new_alloc)
     return new_alloc
 
-def release_container_slot(db: Session, container_id: str) -> bool:
+def release_container_slot(db: Session, container_id: str, commit: bool = True) -> Optional[str]:
     """
-    Frees active yard slot for a container (called during Gate-Out or vessel loading).
+    Frees active yard slot(s) for a container (called during Gate-Out or vessel loading)
+    and ensures the freed yard slot is marked active and available.
+    Returns the released slot_code if an allocation was released.
     """
-    alloc = get_active_allocation_by_container(db, container_id)
-    if alloc:
-        alloc.released_at = datetime.now(timezone.utc)
+    active_allocs = (
+        db.query(ContainerAllocation)
+        .options(joinedload(ContainerAllocation.yard_slot))
+        .filter(
+            ContainerAllocation.container_id == container_id,
+            ContainerAllocation.released_at.is_(None),
+        )
+        .all()
+    )
+    if not active_allocs:
+        return None
+
+    now = datetime.now(timezone.utc)
+    released_codes = []
+    for alloc in active_allocs:
+        alloc.released_at = now
+        if alloc.yard_slot:
+            alloc.yard_slot.is_active = True
+            released_codes.append(alloc.yard_slot.slot_code)
+    if commit:
         db.commit()
-        return True
-    return False
+    return ", ".join(released_codes) if released_codes else "released"
 
 def get_yard_summary(db: Session, owner_id: Optional[str] = None) -> YardSummary:
     slots = db.query(YardSlot).filter(YardSlot.is_active.is_(True), _yard_owner_filter(owner_id)).all()

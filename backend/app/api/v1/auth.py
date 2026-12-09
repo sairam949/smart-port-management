@@ -4,15 +4,17 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import create_access_token
-from app.schemas.auth import LoginRequest, Token, UserResponse, RoleResponse, AdminRegisterRequest, UserCreate
+from app.schemas.auth import LoginRequest, Token, UserResponse, RoleResponse, AdminRegisterRequest, UserCreate, ProfileUpdateRequest
 from app.models.user import Role
 from app.models.user import User
 from app.services.user_service import (
     authenticate_user, 
     create_user,
+    update_my_profile,
     seed_default_roles_and_users,
     SYSTEM_ROLES
 )
+from app.services.yard_service import seed_yard_slots_for_workspace
 from app.api.deps import get_current_user
 
 router = APIRouter(prefix="/auth", tags=["Authentication & Access"])
@@ -58,12 +60,14 @@ def register_admin_profile(reg_data: AdminRegisterRequest, db: Session = Depends
         user_in=UserCreate(
             full_name=reg_data.full_name,
             email=reg_data.email,
+            employee_id=reg_data.employee_id,
             password=reg_data.password,
             role_names=["ADMIN"],
             is_active=True,
         ),
         created_by=None,
     )
+    seed_yard_slots_for_workspace(db, owner_id=new_admin.id)
     access_token = create_access_token(subject=new_admin.id, roles=new_admin.roles)
     return {
         "access_token": access_token,
@@ -78,6 +82,24 @@ def read_current_user(current_user: User = Depends(get_current_user)):
     Return currently authenticated user's profile and active roles.
     """
     return current_user
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_current_user_profile(
+    profile_in: ProfileUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Update authenticated user's profile name or password (BRD Section 5.1).
+    """
+    return update_my_profile(
+        db,
+        current_user=current_user,
+        full_name=profile_in.full_name,
+        current_password=profile_in.current_password,
+        new_password=profile_in.new_password,
+    )
 
 @router.get("/roles", response_model=List[RoleResponse])
 def get_system_roles(db: Session = Depends(get_db)):

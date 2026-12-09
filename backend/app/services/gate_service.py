@@ -188,6 +188,10 @@ def process_gate_out(db: Session, req: GateOutRequest, user_id: Optional[str] = 
         container_to_release.status = "DEPARTED"
         container_to_release.updated_at = now
 
+        # Deallocate container's yard slot and ensure slot is active & vacant
+        released_slot_code = release_container_slot(db, container_to_release.id, commit=False)
+        slot_note = f" (released yard slot {released_slot_code})" if released_slot_code else ""
+
         # Rule 9 History Log
         db.add(ContainerStatusHistory(
             container_id=container_to_release.id,
@@ -195,11 +199,8 @@ def process_gate_out(db: Session, req: GateOutRequest, user_id: Optional[str] = 
             previous_status=prev_status,
             new_status="DEPARTED",
             changed_at=now,
-            notes=f"Released through truck gate-out on vehicle {transaction.truck.truck_number}",
+            notes=f"Released through truck gate-out on vehicle {transaction.truck.truck_number}{slot_note}",
         ))
-
-        # Release container's yard slot
-        release_container_slot(db, container_to_release.id)
 
     # 3. Complete gate transaction
     now = datetime.now(timezone.utc)
