@@ -334,7 +334,7 @@ def seed_default_vessels_and_containers(db: Session):
 
     containers_seed = [
         {"num": "MSCU-9021841", "vessel_id": ever_given.id if ever_given else None, "type": "40FT_DRY", "weight": 22.4, "status": "READY_FOR_PICKUP", "cargo": "Automotive Electronic Components"},
-        {"num": "MSCU-7419203", "vessel_id": ever_given.id if ever_given else None, "type": "20FT_DRY", "weight": 14.2, "status": "IN_YARD", "cargo": "Industrial Machinery Spare Parts"},
+        {"num": "MSCU-7419203", "vessel_id": ever_given.id if ever_given else None, "type": "20FT_DRY", "weight": 14.2, "status": "DISCHARGED", "cargo": "Industrial Machinery Spare Parts"},
         {"num": "MSCU-8192038", "vessel_id": ever_given.id if ever_given else None, "type": "REEFER", "weight": 24.8, "status": "DISCHARGED", "cargo": "Pharmaceutical Vaccine Cold Chain"},
         {"num": "MAEU-3019284", "vessel_id": maersk.id if maersk else None, "type": "40FT_DRY", "weight": 19.5, "status": "INBOUND", "cargo": "Consumer Electronics & Appliances"},
         {"num": "MAEU-5510293", "vessel_id": maersk.id if maersk else None, "type": "HAZMAT", "weight": 21.0, "status": "INBOUND", "cargo": "Class 3 Flammable Industrial Resins"},
